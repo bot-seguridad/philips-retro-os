@@ -93,3 +93,32 @@ jobs:
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: app/build/outputs/apk/release/app-release.apk
+      - name: Publish OTA update manifest
+        run: |
+          VERSION="${{ steps.app-version.outputs.version }}"
+          TAG="v${VERSION}"
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/app-release.apk"
+
+          # Update the manifest only after the APK release exists.
+          git fetch origin main
+          git checkout -B ota-manifest origin/main
+          MAIN_VERSION=$(sed -n "s/.*versionName '\\([^']*\\)'.*/\\1/p" app/build.gradle | head -n 1)
+          if [ "$MAIN_VERSION" != "$VERSION" ]; then
+            echo "Main already points to version $MAIN_VERSION; skipping stale manifest update for $VERSION."
+            exit 0
+          fi
+
+          mkdir -p updates
+          jq -n --arg version "$VERSION" --arg apk_url "$APK_URL" \\
+            --arg release_notes "Nueva versión estable de PHILIPS RETRO OS." \\
+            '{version: $version, apk_url: $apk_url, release_notes: $release_notes}' > updates/latest.json
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates/latest.json
+          if git diff --cached --quiet; then
+            echo "OTA manifest is already up to date."
+            exit 0
+          fi
+          git commit -m "chore: publish OTA manifest for ${TAG}"
+          git push origin HEAD:main

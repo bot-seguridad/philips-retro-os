@@ -58,7 +58,7 @@ public class MainActivity extends Activity {
     private static final int INK = Color.rgb(25, 59, 66);
     private static final int DEEP = Color.rgb(13, 49, 65);
     private static final String PREFS = "philips_retro_prefs";
-    private static final String RELEASE_API = "https://api.github.com/repos/bot-seguridad/philips-retro-os/releases/latest";
+    private static final String UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/bot-seguridad/philips-retro-os/main/updates/latest.json";
     private static final int HOME_ROLE_REQUEST = 740;
     private final Handler handler = new Handler();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -539,24 +539,28 @@ public class MainActivity extends Activity {
         // Preview builds use a different applicationId and temporary CI signature.
         // Keep OTA disabled until the first permanently signed stable installation.
         if (getPackageName().endsWith(".debug")) {
-            updateMessage = "ESTA ES UNA VERSIÓN DE PRUEBA.\n\nPara activar las actualizaciones automáticas primero instalaremos la versión estable firmada. Después, las nuevas versiones aparecerán aquí y podrás instalarlas desde este menú.";
+            updateMessage = "ESTA ES UNA VERSIÓN DE PRUEBA.\\n\\nPara activar las actualizaciones automáticas primero instalaremos la versión estable firmada. Después, las nuevas versiones aparecerán aquí y podrás instalarlas desde este menú.";
             if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
             return;
         }
         checkingUpdate = true;
         if (userInitiated) {
-            updateMessage = "Conectando con GitHub para buscar versiones…";
+            updateMessage = "Conectando con el servidor de actualizaciones…";
             if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
         }
         io.execute(() -> {
             HttpURLConnection connection = null;
             try {
-                URL url = new URL(RELEASE_API);
+                // Read a tiny public JSON file instead of GitHub's REST API.
+                // This avoids the unauthenticated API rate limit that can return HTTP 403.
+                URL url = new URL(UPDATE_MANIFEST_URL + "?t=" + System.currentTimeMillis());
                 connection = (HttpURLConnection) url.openConnection();
                 connection.setRequestMethod("GET");
                 connection.setConnectTimeout(12000);
                 connection.setReadTimeout(12000);
-                connection.setRequestProperty("Accept", "application/vnd.github+json");
+                connection.setUseCaches(false);
+                connection.setRequestProperty("Accept", "application/json");
+                connection.setRequestProperty("Cache-Control", "no-cache, no-store");
                 connection.setRequestProperty("User-Agent", "PHILIPS-RETRO-OS");
                 int code = connection.getResponseCode();
                 if (code == 404) {
@@ -566,35 +570,41 @@ public class MainActivity extends Activity {
                         availableVersion = null;
                         availableApkUrl = null;
                         setUpdateBadge(false);
-                        updateMessage = "Todavía no hay una versión estable publicada.\n\nEsta instalación es una versión de prueba. Cuando publiquemos la primera versión estable, las nuevas versiones aparecerán aquí.";
+                        updateMessage = "Todavía no hay una versión estable publicada.\\n\\nCuando publiquemos una versión, aparecerá aquí para instalarla.";
                         if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
                     });
                     return;
                 }
-                if (code < 200 || code >= 300) throw new Exception("GitHub respondió HTTP " + code);
+                if (code < 200 || code >= 300) {
+                    String detail = "";
+                    InputStream errorStream = connection.getErrorStream();
+                    if (errorStream != null) {
+                        StringBuilder errorText = new StringBuilder();
+                        try (InputStream in = errorStream) {
+                            byte[] buffer = new byte[1024];
+                            int count;
+                            while ((count = in.read(buffer)) != -1) errorText.append(new String(buffer, 0, count, "UTF-8"));
+                        }
+                        detail = errorText.toString().trim();
+                        if (detail.length() > 160) detail = detail.substring(0, 160) + "…";
+                    }
+                    throw new Exception("Servidor de actualizaciones respondió HTTP " + code +
+                            (detail.isEmpty() ? "" : ": " + detail));
+                }
                 StringBuilder jsonText = new StringBuilder();
                 try (InputStream in = connection.getInputStream()) {
                     byte[] buffer = new byte[4096];
                     int count;
                     while ((count = in.read(buffer)) != -1) jsonText.append(new String(buffer, 0, count, "UTF-8"));
                 }
-                JSONObject release = new JSONObject(jsonText.toString());
-                String tag = release.optString("tag_name", "").replaceFirst("^[vV]", "");
-                String notes = release.optString("body", "");
-                String apkUrl = null;
-                JSONArray assets = release.optJSONArray("assets");
-                if (assets != null) {
-                    for (int i = 0; i < assets.length(); i++) {
-                        JSONObject asset = assets.optJSONObject(i);
-                        if (asset == null) continue;
-                        String name = asset.optString("name", "");
-                        if (name.toLowerCase(Locale.ROOT).endsWith(".apk")) {
-                            apkUrl = asset.optString("browser_download_url", null);
-                            if (apkUrl != null && !apkUrl.isEmpty()) break;
-                        }
-                    }
-                }
-                final String finalTag = tag;
+                JSONObject manifest = new JSONObject(jsonText.toString());
+                String tag = manifest.optString("version", "").trim();
+                String notes = manifest.optString("release_notes", "");
+                String apkUrl = manifest.optString("apk_url", null);
+                if (tag.isEmpty()) throw new Exception("El manifiesto no contiene el número de versión.");
+                if (apkUrl == null || !apkUrl.startsWith("https://github.com/bot-seguridad/philips-retro-os/releases/download/"))
+                    throw new Exception("El manifiesto no contiene un enlace APK válido.");
+                final String finalTag = tag.replaceFirst("^[vV]", "");
                 final String finalUrl = apkUrl;
                 final String finalNotes = notes;
                 getPrefs().edit().putLong("last_update_check", System.currentTimeMillis()).apply();
@@ -603,23 +613,25 @@ public class MainActivity extends Activity {
                     availableVersion = finalTag;
                     availableApkUrl = finalUrl;
                     releaseNotes = finalNotes;
-                    boolean newer = finalUrl != null && isNewerVersion(finalTag, BuildConfig.VERSION_NAME);
+                    boolean newer = isNewerVersion(finalTag, BuildConfig.VERSION_NAME);
                     setUpdateBadge(newer);
-                    if (newer) updateMessage = "¡HAY UNA NUEVA VERSIÓN!\n\nPHILIPS RETRO OS " + finalTag +
-                            "\n\n" + (finalNotes.isEmpty() ? "Mejoras y novedades disponibles." : trimNotes(finalNotes)) +
-                            "\n\nSeleccioná INSTALAR para descargarla.";
-                    else if (finalUrl == null) updateMessage = "Encontré la versión " + finalTag + ", pero todavía no tiene un APK adjunto.";
-                    else updateMessage = "Tu PHILIPS RETRO OS está actualizado.\n\nÚltima versión estable: " + finalTag;
+                    if (newer) updateMessage = "¡HAY UNA NUEVA VERSIÓN!\\n\\nPHILIPS RETRO OS " + finalTag +
+                            "\\n\\n" + (finalNotes.isEmpty() ? "Mejoras y novedades disponibles." : trimNotes(finalNotes)) +
+                            "\\n\\nSeleccioná INSTALAR para descargarla.";
+                    else updateMessage = "Tu PHILIPS RETRO OS está actualizado.\\n\\nÚltima versión estable: " + finalTag;
                     if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
                     if (userInitiated) Toast.makeText(this, newer ? "Hay una actualización disponible." : "No hay actualizaciones nuevas.", Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
                 final String message = e.getMessage() == null ? "Error de conexión" : e.getMessage();
+                // Avoid retrying on every Activity resume after a temporary server error.
+                getPrefs().edit().putLong("last_update_check", System.currentTimeMillis()).apply();
                 runOnUiThread(() -> {
                     checkingUpdate = false;
-                    updateMessage = "No se pudo comprobar la actualización.\n\nRevisá la conexión a Internet e intentá nuevamente.\n" + message;
+                    updateMessage = "No se pudo comprobar la actualización.\\n\\n" + message +
+                            "\\n\\nEsto no significa que no haya una versión nueva.";
                     if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
-                    if (userInitiated) Toast.makeText(this, "No se pudo conectar con GitHub.", Toast.LENGTH_LONG).show();
+                    if (userInitiated) Toast.makeText(this, "No se pudo conectar con el servidor de actualizaciones.", Toast.LENGTH_LONG).show();
                 });
             } finally {
                 if (connection != null) connection.disconnect();

@@ -87,64 +87,44 @@ En la app, el usuario entra en **Actualizar**, pulsa **Buscar actualizaciones** 
 
 ## 6. Estado de la versión estable actual
 
-- Versión estable actual: **0.4.1**.
-- versionCode: 14.
-- Release: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.1
-- APK firmado: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.1/app-release.apk
-- GitHub Actions terminó con éxito: compilación, verificación de firma, Release y manifiesto OTA.
-- `updates/latest.json` fue verificado y apunta a la URL del APK 0.4.1.
-- Para la próxima publicación, comprobar el HEAD actual de `main`, Releases y manifiesto; usar un `versionCode` superior a 14 y acordar la siguiente versión semántica.
+- Versión estable actual: **0.4.2 (en publicación)**.
+- versionCode: 15.
+- Release prevista: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.2
+- APK previsto: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.2/app-release.apk
+- Confirmar GitHub Actions, la Release y `updates/latest.json` antes de considerar publicada la versión.
+- Para la próxima publicación, usar un `versionCode` superior a 15 y acordar la siguiente versión semántica.
 
-## 7. Problema principal pendiente: Flow se abre con el botón HOME
+## 7. Objetivo actual: acceso rápido con Button Mapper y scroll del mouse
 
-El usuario quiere que PHILIPS RETRO OS sea el launcher principal del TV Stick. La aplicación ya tiene:
+El usuario decidió detener los intentos de deshabilitar Flow. No sugerir borrar datos, deshabilitar Flow, desactivar la interfaz de Android, usar root ni ejecutar ADB para alterar servicios del sistema. Flow y Android deben quedar intactos.
 
-- Un intent filter `MAIN + HOME + DEFAULT` en el Manifest.
-- Una actividad principal con `launchMode="singleTask"`.
-- Solicitud del rol oficial `RoleManager.ROLE_HOME` en Android 10 o superior.
-- Fallback a los ajustes HOME en versiones anteriores.
-- Manejo de `ACTION_MAIN` con categoría HOME en `onNewIntent()`.
+### Button Mapper
 
-### Qué se debe distinguir
+- En Ajustes, el botón **ADMINISTRAR FLOW** se reemplaza por **CONFIGURAR BUTTON MAPPER**.
+- La app intenta abrir el paquete de Button Mapper `flar2.homebutton`.
+- Si no está instalado, ofrece abrir su ficha en Google Play.
+- La app no puede elegir automáticamente qué tecla física remapear: el usuario debe abrir Button Mapper, agregar una tecla libre del control remoto y asignar su acción de un solo toque a **Application → PHILIPS RETRO OS**.
+- Preferir una tecla libre (por ejemplo, una tecla de color o de aplicación no utilizada) en vez de HOME, para conservar una forma segura de volver al sistema.
+- Si Button Mapper solicita permiso de Accesibilidad, explicar que es necesario para detectar las pulsaciones del control y que debe activarlo el usuario desde Android.
 
-**Caso A — Android no seleccionó PHILIPS RETRO OS.**  
-El diagnóstico mostrará otro paquete como launcher predeterminado. Hay que volver a solicitar el rol HOME y elegir PHILIPS RETRO OS, si el sistema lo permite.
+### Mouse y desplazamiento vertical
 
-**Caso B — Android sí reconoce PHILIPS RETRO OS, pero la tecla física HOME abre Flow.**  
-Esto sugiere que el firmware del fabricante o del operador intercepta/remapea la tecla antes de que Android resuelva el intent HOME. Una aplicación normal no puede capturar ni anular esa tecla protegida.
+- La lista de Aplicaciones, Multimedia y Favoritos usa un `ScrollView`.
+- La versión 0.4.2 agrega manejo de `MotionEvent.ACTION_SCROLL` y `AXIS_VSCROLL` para eventos de clase pointer, desplazando la lista con la rueda del mouse o un gesto vertical de touchpad.
+- Probar con una lista que tenga más elementos que el alto visible. Si el scroll sigue sin responder, pedir un video corto mostrando el mouse y la lista, y revisar el source del dispositivo y eventos genéricos recibidos.
+- No confundir mover el cursor con desplazar la lista: la solución cubre rueda/gesto de scroll, no convierte el movimiento normal del cursor en scroll.
 
-### Qué aporta la versión 0.4.1
+## 8. Procedimiento de prueba para el usuario
 
-- Sustituye en Ajustes el botón de diagnóstico por **ADMINISTRAR FLOW**.
-- Abre directamente Android App Info de la aplicación cuyo nombre visible coincide exactamente con `Flow`.
-- Evita elegir automáticamente helpers como `Flow Protection Check`.
-- Si no hay coincidencia exacta, abre un único candidato solo si es inequívoco; si hay varias coincidencias, presenta una lista con nombre y package ID.
-- Al regresar de App Info, vuelve directamente a PHILIPS RETRO OS sin un diálogo extra de verificación HOME.
-- No intenta deshabilitar Flow ni saltarse las restricciones del firmware.
-
-### Deshabilitar Flow
-
-La app no puede deshabilitar otra app por sí sola. Si Android ofrece el botón **Deshabilitar** en la pantalla de información de Flow, el usuario puede decidir usarlo manualmente. Si el botón no existe o está bloqueado, el fabricante protege esa app. **Forzar detención no equivale a deshabilitar** y Flow podría iniciarse de nuevo.
-
-No borrar paquetes, no usar root y no ejecutar comandos ADB para deshabilitar paquetes del sistema sin:
-1. Ver el package ID exacto.
-2. Confirmar que realmente corresponde a Flow y no a un servicio esencial.
-3. Explicar cómo recuperar el launcher original.
-4. Obtener aprobación explícita del usuario.
-
-No prometer que la app puede vencer un bloqueo del firmware. Una solución más fuerte podría requerir ajustes del fabricante, ADB o aprovisionamiento como Device Owner, con restricciones y riesgos propios; investigar el modelo exacto del TV Stick antes de intentar algo así.
-
-## 8. Procedimiento de prueba de HOME para el usuario
-
-1. Instalar la versión estable 0.4.1 desde el actualizador.
-2. Ir a **Ajustes → Diagnóstico y reparar HOME / Flow**.
-3. Leer el launcher predeterminado y el package ID que se muestran.
-4. Si aparece Flow, abrir su información de aplicación.
-5. Revisar si existe **Deshabilitar**. No tocar opciones de paquetes desconocidos.
-6. Si Flow se puede deshabilitar, volver a Ajustes de inicio y seleccionar PHILIPS RETRO OS.
-7. Regresar al launcher y leer el diálogo de verificación.
-8. Probar primero la orden HOME de Android y después el botón físico del control remoto.
-9. Compartir una foto del diagnóstico y del resultado de la tecla física para determinar si el bloqueo está en Android o en el firmware.
+1. Abrir **Ajustes → CONFIGURAR BUTTON MAPPER**.
+2. Si Button Mapper no está instalado, pulsar **ABRIR GOOGLE PLAY**, instalarlo y volver al launcher.
+3. En Button Mapper, agregar una tecla libre del control remoto.
+4. Activar la personalización de esa tecla.
+5. Configurar **Single tap → Application → PHILIPS RETRO OS**.
+6. Si solicita Accesibilidad, habilitar el servicio desde Ajustes de Android.
+7. Probar la tecla asignada. No cambiar HOME al principio.
+8. Entrar en **Aplicaciones** y probar la rueda del mouse hacia arriba y abajo. Repetir en Multimedia y Favoritos.
+9. Confirmar que Flow y la interfaz de Android siguen intactos.
 
 ## 9. Instrucciones para el próximo asistente
 

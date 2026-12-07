@@ -4,22 +4,25 @@ Launcher Android TV de estética retro para pantallas CRT 4:3, control remoto y 
 
 ## Estado del proyecto
 
-- Versión estable actual: **0.4.1 (publicada)**.
-- Release: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.1
-- APK: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.1/app-release.apk
+- Versión estable actual: **0.4.2 (en publicación)**.
+- Release: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.2
+- APK: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.2/app-release.apk
 - Repositorio: https://github.com/bot-seguridad/philips-retro-os
 - Rama principal: `main`.
 - Aplicación Android: `com.philips.retroos`.
 
-## Cambios de 0.4.1
+## Cambios de 0.4.2
 
-- Reemplaza el botón de diagnóstico HOME/Flow en Ajustes por **ADMINISTRAR FLOW**.
-- Abre directamente la pantalla nativa de información de la aplicación cuyo nombre visible es exactamente Flow.
-- Evita seleccionar automáticamente servicios auxiliares como Flow Protection Check.
-- Si no puede identificar la aplicación principal sin ambigüedad, muestra una lista con nombres y package IDs para que el usuario elija.
-- No deshabilita aplicaciones automáticamente y conserva el registro HOME/DEFAULT y la actividad `singleTask`.
+- Quita el acceso **ADMINISTRAR FLOW** y lo reemplaza por **CONFIGURAR BUTTON MAPPER**.
+- Abre Button Mapper si está instalado; si falta, ofrece abrir su ficha en Google Play.
+- Agrega soporte para la rueda vertical del mouse y gestos de scroll del touchpad en Aplicaciones, Multimedia y Favoritos.
+- Mantiene Flow y los componentes de Android intactos; no intenta deshabilitar ni borrar aplicaciones.
 
-**Límite importante:** Android permite abrir la información de una aplicación, pero no permite que un launcher normal deshabilite otra app por sí solo ni que intercepte la tecla HOME protegida. Si el botón físico sigue abriendo Flow, el firmware puede estar interceptando la tecla.
+Para asignar el acceso rápido: abrir **Ajustes → CONFIGURAR BUTTON MAPPER**, elegir un botón físico libre del control remoto, activar su personalización y asignar **Single tap → Application → PHILIPS RETRO OS**. Se recomienda no remapear HOME al principio; usar una tecla libre para conservar una vía segura de regreso.
+
+## Nota sobre HOME y Flow
+
+El usuario decidió dejar de intentar deshabilitar Flow. No borrar datos, no deshabilitar Flow ni servicios de Android y no seguir probando métodos invasivos. El objetivo actual es abrir PHILIPS RETRO OS mediante un botón dedicado del control remoto y corregir el scroll con mouse.
 
 ## Rutas importantes
 

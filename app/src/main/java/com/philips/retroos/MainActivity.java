@@ -25,7 +25,9 @@ import android.os.Environment;
 import android.os.Handler;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -78,6 +80,7 @@ public class MainActivity extends Activity {
     private final List<MenuItemView> menuItems = new ArrayList<>();
     private FrameLayout root;
     private FrameLayout contentArea;
+    private ScrollView activeScrollView;
     private View lastContentFocus;
     private TextView clock;
     private TextView updateStatusView;
@@ -338,6 +341,7 @@ public class MainActivity extends Activity {
     private void showPage(String page) {
         if (!page.equals(currentPage)) lastContentFocus = null;
         currentPage = page;
+        activeScrollView = null;
         contentArea.removeAllViews();
         if ("INICIO".equals(page)) {
             String userName = getPrefs().getString("user_name", "").trim();
@@ -430,6 +434,28 @@ public class MainActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
+    /**
+     * Translate mouse-wheel and touchpad scroll events into vertical scrolling
+     * for the active app list. Android sends these as ACTION_SCROLL pointer events.
+     */
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (event.getAction() == MotionEvent.ACTION_SCROLL
+                && (event.getSource() & InputDevice.SOURCE_CLASS_POINTER) == InputDevice.SOURCE_CLASS_POINTER
+                && activeScrollView != null
+                && activeScrollView.isShown()) {
+            float vertical = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+            if (vertical != 0f) {
+                View child = activeScrollView.getChildAt(0);
+                int range = child == null ? 0 : Math.max(0, child.getHeight() - activeScrollView.getHeight());
+                int delta = Math.round(-vertical * dp(66));
+                int target = Math.max(0, Math.min(range, activeScrollView.getScrollY() + delta));
+                activeScrollView.smoothScrollTo(0, target);
+                return true;
+            }
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
     private List<ResolveInfo> installedApps() {
         PackageManager pm = getPackageManager();
         Intent intent = new Intent(Intent.ACTION_MAIN);
@@ -457,6 +483,9 @@ public class MainActivity extends Activity {
         title.setBackground(shape(HEADER, BORDER, 1, 1));
         page.addView(title, new LinearLayout.LayoutParams(-1, dp(34)));
         ScrollView scroll = new ScrollView(this);
+        scroll.setSmoothScrollingEnabled(true);
+        scroll.setVerticalScrollBarEnabled(true);
+        activeScrollView = scroll;
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         List<ResolveInfo> shown = new ArrayList<>();
@@ -579,7 +608,7 @@ public class MainActivity extends Activity {
         rows[0] = addSettingRow(page,
                 isDefaultHomeApp() ? "PHILIPS RETRO: INICIO PREDETERMINADO" : "USAR PHILIPS RETRO COMO INICIO (HOME)",
                 "⌂", this::requestHomeLauncher);
-        rows[1] = addSettingRow(page, "ADMINISTRAR FLOW", "F", this::openFlowApplicationInfo);
+        rows[1] = addSettingRow(page, "CONFIGURAR BUTTON MAPPER", "⌁", this::openButtonMapper);
         rows[2] = addSettingRow(page, "ABRIR AJUSTES DE ANDROID", "⚙", () -> {
             try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
             catch (Exception e) { Toast.makeText(this, "Ajustes no disponibles", Toast.LENGTH_SHORT).show(); }
@@ -782,94 +811,45 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Opens Android's native App Info page for the main Flow app.
-     * Prefer the exact visible app label "Flow" so we never accidentally
-     * open a similarly named system helper such as "Flow Protection Check".
+     * Opens Button Mapper so the user can choose a spare physical remote key
+     * and assign a single press to launch PHILIPS RETRO OS.
      */
-    private void openFlowApplicationInfo() {
-        List<ApplicationInfo> matches = findFlowApplications();
-        PackageManager pm = getPackageManager();
-        ApplicationInfo target = null;
-
-        // The exact app label is the safest match on the user's Flow TV Stick.
-        for (ApplicationInfo app : matches) {
-            String label;
-            try { label = pm.getApplicationLabel(app).toString().trim(); }
-            catch (Exception e) { label = ""; }
-            if ("flow".equalsIgnoreCase(label)) {
-                target = app;
-                break;
+    private void openButtonMapper() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage("flar2.homebutton");
+        if (launch != null) {
+            try {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(launch);
+            } catch (Exception e) {
+                Toast.makeText(this, "No se pudo abrir Button Mapper: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show();
             }
-        }
-
-        // If the label differs on another device, accept one unambiguous
-        // non-helper candidate. Never guess between system/helper packages.
-        if (target == null) {
-            List<ApplicationInfo> candidates = new ArrayList<>();
-            for (ApplicationInfo app : matches) {
-                String label;
-                try { label = pm.getApplicationLabel(app).toString().toLowerCase(Locale.ROOT); }
-                catch (Exception e) { label = ""; }
-                String packageName = app.packageName == null ? "" : app.packageName.toLowerCase(Locale.ROOT);
-                String searchable = label + " " + packageName;
-                boolean helper = searchable.contains("protection")
-                        || searchable.contains("check")
-                        || searchable.contains("policy")
-                        || searchable.contains("politica")
-                        || searchable.contains("política")
-                        || searchable.contains("media")
-                        || searchable.contains("medios");
-                if (!helper) candidates.add(app);
-            }
-            if (candidates.size() == 1) target = candidates.get(0);
-        }
-
-        if (target != null) {
-            openFlowPackageInfo(target.packageName);
             return;
         }
 
-        if (matches.isEmpty()) {
-            Toast.makeText(this,
-                    "No se encontró la aplicación Flow. No se abrió ninguna aplicación del sistema.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-
-        // Ambiguous fallback: show names and package IDs so the user can
-        // deliberately choose, rather than opening a protection/helper app.
-        String[] labels = new String[matches.size()];
-        for (int i = 0; i < matches.size(); i++) {
-            ApplicationInfo app = matches.get(i);
-            labels[i] = pm.getApplicationLabel(app).toString() + "  (" + app.packageName + ")";
-        }
         new AlertDialog.Builder(this)
-                .setTitle("ELEGIR APLICACIÓN FLOW")
-                .setMessage("No pude identificar la aplicación principal con seguridad. Elegí Flow por su nombre; no selecciones servicios de protección.")
-                .setItems(labels, (dialog, which) -> openFlowPackageInfo(matches.get(which).packageName))
-                .setNegativeButton("CANCELAR", null)
+                .setTitle("BUTTON MAPPER NO ESTÁ INSTALADO")
+                .setMessage("Instalá Button Mapper para asignar un botón del control remoto a PHILIPS RETRO OS. Después volvé aquí y tocá CONFIGURAR BUTTON MAPPER.")
+                .setPositiveButton("ABRIR GOOGLE PLAY", (dialog, which) -> openButtonMapperStore())
+                .setNegativeButton("CERRAR", null)
                 .show();
     }
 
-    private void openFlowPackageInfo(String packageName) {
-        if (packageName == null || packageName.isEmpty()) {
-            Toast.makeText(this, "No se pudo identificar el paquete de Flow.", Toast.LENGTH_LONG).show();
-            return;
-        }
+    private void openButtonMapperStore() {
         try {
-            Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + packageName));
-            // Do not set homeVerificationPending here: returning from App Info
-            // should simply return to PHILIPS RETRO OS without an extra dialog.
-            startActivity(details);
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("market://details?id=flar2.homebutton")));
         } catch (Exception e) {
-            Toast.makeText(this,
-                    "Android no permitió abrir la información de Flow: " + e.getMessage(),
-                    Toast.LENGTH_LONG).show();
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://play.google.com/store/apps/details?id=flar2.homebutton")));
+            } catch (Exception ignored) {
+                Toast.makeText(this, "No se pudo abrir Google Play.", Toast.LENGTH_LONG).show();
+            }
         }
     }
 
-    private void openHomeSettings() {
+    private void openHomeSettings() {    private void openHomeSettings() {
         Intent homeSettings = new Intent("android.settings.HOME_SETTINGS");
         try {
             homeVerificationPending = true;

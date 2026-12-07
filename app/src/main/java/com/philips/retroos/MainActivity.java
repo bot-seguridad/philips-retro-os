@@ -654,7 +654,7 @@ public class MainActivity extends Activity {
             saved.add(selected);
             saveCustomShortcutComponents(saved);
             rebuildMenuItems();
-            showShortcutSettings(2 + saved.size());
+            showShortcutSettings(1 + saved.size());
         });
     }
 
@@ -1160,6 +1160,24 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return packageName;
         }
+    }
+
+    private List<ApplicationInfo> findFlowApplications() {
+        PackageManager pm = getPackageManager();
+        int flags = Build.VERSION.SDK_INT >= 24 ? PackageManager.MATCH_DISABLED_COMPONENTS : 0;
+        List<ApplicationInfo> installed = pm.getInstalledApplications(flags);
+        List<ApplicationInfo> matches = new ArrayList<>();
+        for (ApplicationInfo app : installed) {
+            if (getPackageName().equals(app.packageName)) continue;
+            String label;
+            try { label = pm.getApplicationLabel(app).toString(); }
+            catch (Exception e) { label = ""; }
+            String searchable = (label + " " + app.packageName).toLowerCase(Locale.ROOT);
+            if (searchable.contains("flow")) matches.add(app);
+        }
+        Collections.sort(matches, (a, b) -> pm.getApplicationLabel(a).toString()
+                .compareToIgnoreCase(pm.getApplicationLabel(b).toString()));
+        return matches;
     }
 
     private void openHomeSettings() {

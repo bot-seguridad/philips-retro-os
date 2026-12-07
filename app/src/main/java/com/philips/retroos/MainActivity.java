@@ -439,8 +439,12 @@ public class MainActivity extends Activity {
      * for the active app list. Android sends these as ACTION_SCROLL pointer events.
      */
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        int source = event.getSource();
+        boolean pointerInput =
+                (source & InputDevice.SOURCE_CLASS_POINTER) == InputDevice.SOURCE_CLASS_POINTER
+                || (source & InputDevice.SOURCE_CLASS_POSITION) == InputDevice.SOURCE_CLASS_POSITION;
         if (event.getAction() == MotionEvent.ACTION_SCROLL
-                && (event.getSource() & InputDevice.SOURCE_CLASS_POINTER) == InputDevice.SOURCE_CLASS_POINTER
+                && pointerInput
                 && activeScrollView != null
                 && activeScrollView.isShown()) {
             float vertical = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
@@ -849,7 +853,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void openHomeSettings() {    private void openHomeSettings() {
+    private void openHomeSettings() {
         Intent homeSettings = new Intent("android.settings.HOME_SETTINGS");
         try {
             homeVerificationPending = true;

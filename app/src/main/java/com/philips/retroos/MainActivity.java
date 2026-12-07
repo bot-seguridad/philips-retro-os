@@ -68,6 +68,8 @@ public class MainActivity extends Activity {
     private static final int PAGE_BG = 0xF0E9E5D8;
     private static final String PREFS = "philips_retro_prefs";
     private static final String UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/bot-seguridad/philips-retro-os/main/updates/latest.json";
+    private static final int DEFAULT_UPDATE_INTERVAL_MINUTES = 5;
+    private static final int[] UPDATE_INTERVAL_OPTIONS = {5, 10, 15, 30};
     private static final int HOME_ROLE_REQUEST = 740;
     private final Handler handler = new Handler();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -81,6 +83,7 @@ public class MainActivity extends Activity {
     private String availableApkUrl;
     private String releaseNotes = "";
     private String updateMessage = "Buscando una versión estable…";
+    private AlertDialog mandatoryUpdateDialog;
     private boolean checkingUpdate = false;
     private boolean downloadingUpdate = false;
 
@@ -93,8 +96,10 @@ public class MainActivity extends Activity {
 
     private final Runnable updateCheckTick = new Runnable() {
         @Override public void run() {
-            if (!isFinishing()) checkForUpdates(false);
-            handler.postDelayed(this, 6L * 60L * 60L * 1000L);
+            if (!isFinishing() && automaticUpdatesEnabled()) {
+                checkForUpdates(false);
+                handler.postDelayed(this, getUpdateIntervalMs());
+            }
         }
     };
 
@@ -117,7 +122,7 @@ public class MainActivity extends Activity {
         buildShell();
         showPage("INICIO");
         if (!menuItems.isEmpty()) menuItems.get(0).requestFocus();
-        checkForUpdates(false);
+        if (automaticUpdatesEnabled()) checkForUpdates(false);
     }
 
     @Override protected void onResume() {
@@ -125,10 +130,18 @@ public class MainActivity extends Activity {
         showImmersive();
         handler.removeCallbacks(clockTick);
         handler.post(clockTick);
-        long last = getPrefs().getLong("last_update_check", 0L);
-        if (System.currentTimeMillis() - last > 6L * 60L * 60L * 1000L) checkForUpdates(false);
         handler.removeCallbacks(updateCheckTick);
-        handler.postDelayed(updateCheckTick, 6L * 60L * 60L * 1000L);
+        if (automaticUpdatesEnabled()) {
+            long interval = getUpdateIntervalMs();
+            long last = getPrefs().getLong("last_update_check", 0L);
+            long elapsed = last == 0L ? interval : Math.max(0L, System.currentTimeMillis() - last);
+            if (last == 0L || elapsed >= interval) checkForUpdates(false);
+            long remaining = last == 0L || elapsed >= interval ? interval : interval - elapsed;
+            handler.postDelayed(updateCheckTick, Math.max(1000L, remaining));
+        }
+        if (availableApkUrl != null && isNewerVersion(availableVersion, BuildConfig.VERSION_NAME)) {
+            handler.postDelayed(this::showMandatoryUpdateDialog, 350L);
+        }
     }
 
     @Override protected void onPause() {
@@ -471,6 +484,47 @@ public class MainActivity extends Activity {
         contentArea.addView(page, new FrameLayout.LayoutParams(-1, -1));
     }
 
+    private int getUpdateIntervalMinutes() {
+        int saved = getPrefs().getInt("update_interval_minutes", DEFAULT_UPDATE_INTERVAL_MINUTES);
+        for (int option : UPDATE_INTERVAL_OPTIONS) if (option == saved) return saved;
+        return DEFAULT_UPDATE_INTERVAL_MINUTES;
+    }
+
+    private long getUpdateIntervalMs() {
+        return getUpdateIntervalMinutes() * 60L * 1000L;
+    }
+
+    private boolean automaticUpdatesEnabled() {
+        return getPrefs().getBoolean("auto_updates_enabled", true);
+    }
+
+    private void toggleAutomaticUpdates() {
+        boolean enabled = !automaticUpdatesEnabled();
+        getPrefs().edit().putBoolean("auto_updates_enabled", enabled).apply();
+        handler.removeCallbacks(updateCheckTick);
+        if (enabled) {
+            checkForUpdates(false);
+            handler.postDelayed(updateCheckTick, getUpdateIntervalMs());
+        }
+        showAdvancedSettings();
+    }
+
+    private void cycleUpdateInterval() {
+        int current = getUpdateIntervalMinutes();
+        int next = DEFAULT_UPDATE_INTERVAL_MINUTES;
+        for (int i = 0; i < UPDATE_INTERVAL_OPTIONS.length; i++) {
+            if (UPDATE_INTERVAL_OPTIONS[i] == current) {
+                next = UPDATE_INTERVAL_OPTIONS[(i + 1) % UPDATE_INTERVAL_OPTIONS.length];
+                break;
+            }
+        }
+        getPrefs().edit().putInt("update_interval_minutes", next).apply();
+        handler.removeCallbacks(updateCheckTick);
+        if (automaticUpdatesEnabled()) handler.postDelayed(updateCheckTick, getUpdateIntervalMs());
+        Toast.makeText(this, "Búsqueda automática cada " + next + " minutos", Toast.LENGTH_SHORT).show();
+        showAdvancedSettings();
+    }
+
     private void showAdvancedSettings() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -484,7 +538,10 @@ public class MainActivity extends Activity {
 
         String userName = getPrefs().getString("user_name", "").trim();
         String userLabel = userName.isEmpty() ? "NO CONFIGURADO" : userName.toUpperCase(new Locale("es", "AR"));
-        addSettingRow(page, "NOMBRE DE USUARIO: " + userLabel, "☺", this::editUserName);
+        addSettingRow(page, "NOMBRE DE USUARIO: " + userLabel, "ID", this::editUserName);
+        addSettingRow(page, "ACTUALIZACIONES AUTOMÁTICAS: " +
+                (automaticUpdatesEnabled() ? "ACTIVADAS" : "DESACTIVADAS"), "↻", this::toggleAutomaticUpdates);
+        addSettingRow(page, "FRECUENCIA: CADA " + getUpdateIntervalMinutes() + " MINUTOS", "5", this::cycleUpdateInterval);
 
         addSettingRow(page, "EFECTO CRT: " + (getPrefs().getBoolean("crt", false) ? "ACTIVADO" : "DESACTIVADO"),
                 "▤", () -> {
@@ -688,6 +745,7 @@ public class MainActivity extends Activity {
                             "\n\nSeleccioná INSTALAR para descargarla.";
                     else updateMessage = "Tu PHILIPS RETRO OS está actualizado.\n\nÚltima versión estable: " + finalTag;
                     if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
+                    if (newer) showMandatoryUpdateDialog();
                     if (userInitiated) Toast.makeText(this, newer ? "Hay una actualización disponible." : "No hay actualizaciones nuevas.", Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
@@ -705,6 +763,45 @@ public class MainActivity extends Activity {
                 if (connection != null) connection.disconnect();
             }
         });
+    }
+
+    private void showMandatoryUpdateDialog() {
+        if (isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) return;
+        if (availableApkUrl == null || !isNewerVersion(availableVersion, BuildConfig.VERSION_NAME)) return;
+        if (downloadingUpdate) return;
+        if (mandatoryUpdateDialog != null && mandatoryUpdateDialog.isShowing()) return;
+
+        String notes = releaseNotes == null || releaseNotes.trim().isEmpty()
+                ? "Mejoras y correcciones del sistema." : trimNotes(releaseNotes);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("ACTUALIZACIÓN DISPONIBLE")
+                .setMessage("PHILIPS RETRO OS " + availableVersion + "\n\n" + notes +
+                        "\n\nDebés instalar esta versión para continuar.")
+                .setPositiveButton("INSTALAR AHORA", (d, which) -> downloadAndInstallUpdate())
+                .create();
+        dialog.setCancelable(false);
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnDismissListener(d -> mandatoryUpdateDialog = null);
+        mandatoryUpdateDialog = dialog;
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(shape(PAPER, BORDER, 2, 1));
+            TextView title = dialog.findViewById(android.R.id.alertTitle);
+            if (title != null) {
+                title.setTextColor(INK);
+                title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            }
+            TextView message = dialog.findViewById(android.R.id.message);
+            if (message != null) {
+                message.setTextColor(INK);
+                message.setTypeface(Typeface.MONOSPACE);
+            }
+            android.widget.Button install = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (install != null) {
+                install.setTextColor(ACCENT_DARK);
+                install.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            }
+        }
     }
 
     private String trimNotes(String notes) {
@@ -786,7 +883,10 @@ public class MainActivity extends Activity {
                     downloadingUpdate = false;
                     updateMessage = "No se pudo descargar o validar el APK.\n" + message;
                     if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
-                    Toast.makeText(this, "Falló la descarga de la actualización.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "Falló la descarga. Se puede volver a intentar.", Toast.LENGTH_LONG).show();
+                    if (availableApkUrl != null && isNewerVersion(availableVersion, BuildConfig.VERSION_NAME)) {
+                        handler.postDelayed(this::showMandatoryUpdateDialog, 900L);
+                    }
                 });
             } finally {
                 if (connection != null) connection.disconnect();
@@ -820,6 +920,9 @@ public class MainActivity extends Activity {
             }
         } catch (Exception e) {
             Toast.makeText(this, "No se pudo iniciar el instalador: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            if (availableApkUrl != null && isNewerVersion(availableVersion, BuildConfig.VERSION_NAME)) {
+                handler.postDelayed(this::showMandatoryUpdateDialog, 900L);
+            }
         }
     }
 

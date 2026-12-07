@@ -1,38 +1,40 @@
-# PHILIPS RETRO OS — v0.1.0 preview
+# PHILIPS RETRO OS
 
-Launcher Android TV de estética Philips de los años 90, pensado para navegación con el mando a distancia.
+Launcher Android TV de estética retro para pantallas CRT 4:3. Navegación con control remoto.
 
-## Primera preview
+## Versión 0.3.0 preview
 
-- Interfaz horizontal plateada y oscura.
-- Aplicaciones Android TV detectadas automáticamente.
-- Navegación mediante D-pad / control remoto.
-- Acceso a ajustes y a la pantalla de actualizaciones.
-- Entrada HOME para solicitar ser el launcher predeterminado.
-- Comprobación manual/al reanudar contra GitHub Releases.
+- Conserva la interfaz de menú lateral + panel de aplicaciones.
+- Comprueba la última GitHub Release al iniciar y cada seis horas.
+- Muestra un indicador NUEVO en «Actualizar» si hay una versión más reciente.
+- Permite descargar y pasar el APK al instalador de Android.
+- Comprueba que el APK sea de la misma variante/paquete antes de instalar.
+- Incluye la acción «Usar PHILIPS RETRO como inicio (HOME)» mediante Android RoleManager o ajustes del sistema.
 
-## Compilar
+## Actualizador
 
-El workflow `.github/workflows/build-apk.yml` compila el APK de prueba al hacer push a `main` o manualmente desde Actions.
+El cliente consulta:
+`https://api.github.com/repos/bot-seguridad/philips-retro-os/releases/latest`
 
-El artefacto se llama `philips-retro-os-v0.1.0-preview` y contiene `app-debug.apk`.
+Una publicación estable debe incluir un asset APK adjunto. Android siempre puede pedir confirmación para instalar.
 
-## Instalar en Flow TV Stick
+## Firma estable requerida
 
-1. Descargá el ZIP del artefacto de GitHub Actions desde tu teléfono.
-2. Extraé `app-debug.apk`.
-3. Transferilo al TV Stick por Wi-Fi con una aplicación de transferencia de archivos.
-4. Abrilo desde el gestor de archivos del TV Stick y aceptá la instalación si Flow permite instalar APK externos.
-5. Si Android lo solicita, autorizá temporalmente la instalación de apps desconocidas para ese gestor.
+Las previews de GitHub Actions usan el paquete `com.philips.retroos.debug` y la firma debug efímera de CI. No son la base de las actualizaciones OTA.
 
-## Importante: firma y actualizaciones
+La primera versión estable usa el paquete `com.philips.retroos`. Antes de publicar el primer tag `v0.3.0`, crear una clave privada persistente y guardar estos valores en Settings → Secrets and variables → Actions:
 
-Esta primera compilación es una **preview de prueba** firmada con la clave debug de Android. No debe considerarse la instalación definitiva para recibir actualizaciones OTA.
+- `ANDROID_KEYSTORE_BASE64`: keystore JKS codificado en Base64.
+- `ANDROID_KEYSTORE_PASSWORD`: contraseña del keystore.
+- `ANDROID_KEY_ALIAS`: alias de la clave.
+- `ANDROID_KEY_PASSWORD`: contraseña de la clave.
 
-Antes de instalar una versión estable que se actualice sobre sí misma, configuraremos una clave de firma privada y persistente mediante GitHub Actions Secrets. La clave no se guardará en este repositorio público. La versión estable deberá instalarse con esa firma y todas las versiones futuras conservarán la misma clave y el mismo identificador de paquete.
+No subir el archivo JKS ni contraseñas al repositorio público. Una vez publicada e instalada la primera versión estable firmada, las siguientes Releases deben usar exactamente la misma clave, applicationId y versionCode creciente. El usuario tendrá que instalar esa primera versión estable una vez; a partir de ella podrá actualizar desde el menú.
 
-El actualizador consulta GitHub Releases. Para que encuentre una actualización, el repositorio deberá publicar una Release con un APK cuyo nombre incluya `philips-retro`. Android seguirá mostrando su confirmación normal antes de instalar.
+## Publicar una versión
+
+Actualizar versionCode/versionName en `app/build.gradle`, crear y enviar un tag como `v0.3.1`. GitHub Actions compila el APK firmado y lo adjunta a la Release. El launcher lo detectará en la siguiente comprobación.
 
 ## Compatibilidad
 
-Flow puede restringir la instalación de APK externos o la selección de launchers de terceros. La compatibilidad final depende del modelo y firmware exactos del TV Stick.
+Flow puede restringir la selección de un launcher de terceros o la instalación de paquetes. El botón HOME solicita el rol oficial de Android cuando el firmware lo admite; si el operador lo bloquea, la selección no será posible desde la aplicación.

@@ -2,10 +2,14 @@ package com.philips.retroos;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PendingIntent;
+import android.app.role.RoleManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
+import android.content.pm.PackageInfo;
 import android.content.pm.ResolveInfo;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -13,11 +17,13 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.provider.Settings;
 import android.view.Gravity;
-import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -27,6 +33,16 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -35,33 +51,42 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final int INK = Color.rgb(25, 59, 66);
     private static final int DEEP = Color.rgb(13, 49, 65);
-    private static final int CREAM = Color.rgb(235, 244, 226);
-    private static final int AQUA = Color.rgb(186, 231, 220);
     private static final String PREFS = "philips_retro_prefs";
+    private static final String RELEASE_API = "https://api.github.com/repos/bot-seguridad/philips-retro-os/releases/latest";
+    private static final int HOME_ROLE_REQUEST = 740;
+    private final Handler handler = new Handler();
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final List<MenuItemView> menuItems = new ArrayList<>();
     private FrameLayout root;
-    private LinearLayout menuColumn;
     private FrameLayout contentArea;
     private TextView clock;
+    private TextView updateStatusView;
     private String currentPage = "INICIO";
-    private final Handler handler = new Handler();
-    private final List<MenuItemView> menuItems = new ArrayList<>();
+    private String availableVersion;
+    private String availableApkUrl;
+    private String releaseNotes = "";
+    private String updateMessage = "Buscando una versión estable…";
+    private boolean checkingUpdate = false;
+    private boolean downloadingUpdate = false;
+
     private final String[] menuLabels = {"Inicio", "Aplicaciones", "Flow TV", "YouTube", "Multimedia", "Favoritos", "Ajustes", "Actualizar"};
     private final String[] menuIcons = {"⌂", "▦", "▶", "▷", "♫", "★", "⚙", "↻"};
     private final int[] menuColors = {
-            Color.rgb(198, 232, 222), Color.rgb(178, 225, 223),
-            Color.rgb(185, 220, 240), Color.rgb(247, 214, 190),
-            Color.rgb(220, 210, 238), Color.rgb(244, 226, 160),
-            Color.rgb(202, 224, 194), Color.rgb(245, 211, 174)
+            0xFFC6E8DE, 0xFFB2E1DF, 0xFFB9DCF0, 0xFFF7D6BE,
+            0xFFDCD2EE, 0xFFF4E2A0, 0xFFCAE0C2, 0xFFF5D3AE
     };
 
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
             if (clock != null) {
-                clock.setText(new SimpleDateFormat("EEE d MMM  HH:mm", new Locale("es", "AR")).format(new Date()).toUpperCase(new Locale("es", "AR")));
+                clock.setText(new SimpleDateFormat("EEE d MMM  HH:mm", new Locale("es", "AR"))
+                        .format(new Date()).toUpperCase(new Locale("es", "AR")));
             }
             handler.postDelayed(this, 30000);
         }
@@ -76,6 +101,7 @@ public class MainActivity extends Activity {
         buildShell();
         showPage("INICIO");
         if (!menuItems.isEmpty()) menuItems.get(0).requestFocus();
+        checkForUpdates(false);
     }
 
     @Override protected void onResume() {
@@ -83,11 +109,19 @@ public class MainActivity extends Activity {
         showImmersive();
         handler.removeCallbacks(clockTick);
         handler.post(clockTick);
+        long last = getPrefs().getLong("last_update_check", 0L);
+        if (System.currentTimeMillis() - last > 6L * 60L * 60L * 1000L) checkForUpdates(false);
     }
 
     @Override protected void onPause() {
         handler.removeCallbacks(clockTick);
         super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        io.shutdownNow();
+        super.onDestroy();
     }
 
     private void showImmersive() {
@@ -126,7 +160,6 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(DEEP);
         root.addView(new RetroSceneView(this), new FrameLayout.LayoutParams(-1, -1));
-
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int screenH = getResources().getDisplayMetrics().heightPixels;
         int menuW = Math.max(dp(205), (int) (screenW * 0.355f));
@@ -148,10 +181,9 @@ public class MainActivity extends Activity {
         sub.setGravity(Gravity.CENTER);
         panel.addView(sub, new LinearLayout.LayoutParams(-1, dp(24)));
 
-        menuColumn = new LinearLayout(this);
+        LinearLayout menuColumn = new LinearLayout(this);
         menuColumn.setOrientation(LinearLayout.VERTICAL);
         panel.addView(menuColumn, new LinearLayout.LayoutParams(-1, 0, 1));
-
         for (int i = 0; i < menuLabels.length; i++) {
             final int index = i;
             MenuItemView item = new MenuItemView(menuIcons[i], menuLabels[i], menuColors[i]);
@@ -167,7 +199,6 @@ public class MainActivity extends Activity {
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(dp(2), dp(3), dp(2), dp(3));
         panel.addView(footer, new LinearLayout.LayoutParams(-1, dp(24)));
-
         FrameLayout.LayoutParams menuLp = new FrameLayout.LayoutParams(menuW, (int) (screenH * 0.88f), Gravity.LEFT | Gravity.CENTER_VERTICAL);
         menuLp.leftMargin = dp(12);
         root.addView(panel, menuLp);
@@ -193,9 +224,11 @@ public class MainActivity extends Activity {
         private final TextView icon;
         private final TextView text;
         private final int baseColor;
+        private final String baseTitle;
         MenuItemView(String glyph, String title, int color) {
             super(MainActivity.this);
             baseColor = color;
+            baseTitle = title;
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(dp(3), dp(2), dp(3), dp(2));
@@ -217,6 +250,14 @@ public class MainActivity extends Activity {
             text.setTextColor(focused ? 0xFF7A321F : INK);
             icon.setBackground(shape(focused ? 0xFFFFD66E : baseColor, edge, 1, 1));
         }
+        void setHasUpdate(boolean hasUpdate) {
+            text.setText((baseTitle + (hasUpdate ? "  • NUEVO" : "")).toUpperCase(new Locale("es", "AR")));
+            text.setTextColor(hasUpdate ? 0xFF9C3D20 : INK);
+        }
+    }
+
+    private void setUpdateBadge(boolean available) {
+        if (menuItems.size() >= 8) menuItems.get(7).setHasUpdate(available);
     }
 
     private void activateMenu(int index) {
@@ -243,9 +284,7 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, dp(150), Gravity.BOTTOM);
             p.bottomMargin = dp(6);
             contentArea.addView(welcome, p);
-            return;
-        }
-        if ("APLICACIONES".equals(page) || "MULTIMEDIA".equals(page) || "FAVORITOS".equals(page)) {
+        } else if ("APLICACIONES".equals(page) || "MULTIMEDIA".equals(page) || "FAVORITOS".equals(page)) {
             showApps(page);
         } else if ("AJUSTES".equals(page)) {
             showSettings();
@@ -265,9 +304,8 @@ public class MainActivity extends Activity {
             apps = pm.queryIntentActivities(intent, 0);
         }
         if (apps == null) return new ArrayList<>();
-        final PackageManager manager = pm;
-        Collections.sort(apps, (a, b) -> manager.getApplicationLabel(a.activityInfo.applicationInfo).toString()
-                .compareToIgnoreCase(manager.getApplicationLabel(b.activityInfo.applicationInfo).toString()));
+        Collections.sort(apps, (a, b) -> pm.getApplicationLabel(a.activityInfo.applicationInfo).toString()
+                .compareToIgnoreCase(pm.getApplicationLabel(b.activityInfo.applicationInfo).toString()));
         return apps;
     }
 
@@ -281,15 +319,12 @@ public class MainActivity extends Activity {
         title.setGravity(Gravity.CENTER);
         title.setBackground(shape(0xFFB9DCD4, 0xFF628D87, 1, 1));
         page.addView(title, new LinearLayout.LayoutParams(-1, dp(34)));
-
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        List<ResolveInfo> apps = installedApps();
         List<ResolveInfo> shown = new ArrayList<>();
-        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        Set<String> favorites = prefs.getStringSet("favorites", new TreeSet<>());
-        for (ResolveInfo app : apps) {
+        Set<String> favorites = getPrefs().getStringSet("favorites", new TreeSet<>());
+        for (ResolveInfo app : installedApps()) {
             String pkg = app.activityInfo.packageName;
             if (pkg.equals(getPackageName()) || pkg.equals(getPackageName().replace(".debug", ""))) continue;
             String name = app.loadLabel(getPackageManager()).toString();
@@ -300,11 +335,8 @@ public class MainActivity extends Activity {
                 if (low.contains("video") || low.contains("music") || low.contains("photo") ||
                     low.contains("media") || low.contains("gallery") || low.contains("player") ||
                     low.contains("netflix") || low.contains("youtube") || low.contains("plex")) shown.add(app);
-            } else {
-                shown.add(app);
-            }
+            } else shown.add(app);
         }
-
         if (shown.isEmpty()) {
             TextView empty = label(filter.equals("FAVORITOS") ? "Mantené OK sobre una aplicación\npara agregarla a Favoritos." :
                     "No se encontraron aplicaciones en esta sección.", 13, INK, false);
@@ -319,8 +351,7 @@ public class MainActivity extends Activity {
                     row.setOrientation(LinearLayout.HORIZONTAL);
                     list.addView(row, new LinearLayout.LayoutParams(-1, dp(66)));
                 }
-                ResolveInfo info = shown.get(i);
-                addAppCard(row, info);
+                addAppCard(row, shown.get(i));
             }
         }
         scroll.addView(list);
@@ -348,8 +379,7 @@ public class MainActivity extends Activity {
                         focused ? 0xFFD45B35 : 0xFF6F9A91, focused ? 3 : 1, 1)));
         card.setOnClickListener(v -> launchResolveInfo(info));
         card.setOnLongClickListener(v -> {
-            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-            Set<String> favs = new TreeSet<>(prefs.getStringSet("favorites", new TreeSet<>()));
+            Set<String> favs = new TreeSet<>(getPrefs().getStringSet("favorites", new TreeSet<>()));
             if (favs.contains(pkg)) {
                 favs.remove(pkg);
                 Toast.makeText(this, "Quitada de favoritos", Toast.LENGTH_SHORT).show();
@@ -357,7 +387,7 @@ public class MainActivity extends Activity {
                 favs.add(pkg);
                 Toast.makeText(this, "Agregada a favoritos", Toast.LENGTH_SHORT).show();
             }
-            prefs.edit().putStringSet("favorites", favs).apply();
+            getPrefs().edit().putStringSet("favorites", favs).apply();
             if ("FAVORITOS".equals(currentPage)) showApps("FAVORITOS");
             return true;
         });
@@ -401,6 +431,7 @@ public class MainActivity extends Activity {
         title.setGravity(Gravity.CENTER);
         title.setBackground(shape(0xFFB9DCD4, 0xFF628D87, 1, 1));
         page.addView(title, new LinearLayout.LayoutParams(-1, dp(34)));
+        addSettingRow(page, "USAR PHILIPS RETRO COMO INICIO (HOME)", "⌂", this::requestHomeLauncher);
         addSettingRow(page, "ABRIR AJUSTES DE ANDROID", "⚙", () -> {
             try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
             catch (Exception e) { Toast.makeText(this, "Ajustes no disponibles", Toast.LENGTH_SHORT).show(); }
@@ -409,7 +440,7 @@ public class MainActivity extends Activity {
                 "▤", () -> {
                     boolean next = !getPrefs().getBoolean("crt", false);
                     getPrefs().edit().putBoolean("crt", next).apply();
-                    Toast.makeText(this, "Efecto CRT " + (next ? "activado" : "desactivado") + " (visual en próxima actualización)", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Efecto CRT " + (next ? "activado" : "desactivado"), Toast.LENGTH_SHORT).show();
                     showSettings();
                 });
         addSettingRow(page, "SONIDOS RETRO: " + (getPrefs().getBoolean("sounds", true) ? "ACTIVADOS" : "DESACTIVADOS"),
@@ -418,15 +449,48 @@ public class MainActivity extends Activity {
                     getPrefs().edit().putBoolean("sounds", next).apply();
                     showSettings();
                 });
-        addSettingRow(page, "ACERCA DE PHILIPS RETRO OS  v0.2.0", "ⓘ", () ->
+        addSettingRow(page, "ACERCA DE PHILIPS RETRO OS  v0.3.0", "ⓘ", () ->
                 new AlertDialog.Builder(this).setTitle("PHILIPS RETRO OS")
-                        .setMessage("Versión 0.2.0\nDiseñado para pantallas CRT 4:3.\n\nProyecto comunitario independiente; no es un producto oficial de Philips.")
+                        .setMessage("Versión " + BuildConfig.VERSION_NAME + "\nDiseñado para pantallas CRT 4:3.\n\nProyecto comunitario independiente; no es un producto oficial de Philips.")
                         .setPositiveButton("ACEPTAR", null).show());
         contentArea.addView(page, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    private SharedPreferences getPrefs() {
-        return getSharedPreferences(PREFS, MODE_PRIVATE);
+    private void requestHomeLauncher() {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                RoleManager roleManager = (RoleManager) getSystemService(ROLE_SERVICE);
+                if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                    if (roleManager.isRoleHeld(RoleManager.ROLE_HOME)) {
+                        Toast.makeText(this, "PHILIPS RETRO ya es tu launcher principal.", Toast.LENGTH_LONG).show();
+                    } else {
+                        startActivityForResult(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME), HOME_ROLE_REQUEST);
+                    }
+                    return;
+                }
+            }
+            Intent homeSettings = new Intent("android.settings.HOME_SETTINGS");
+            if (homeSettings.resolveActivity(getPackageManager()) != null) {
+                startActivity(homeSettings);
+            } else {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            }
+            Toast.makeText(this, "En Aplicación de inicio, elegí PHILIPS RETRO OS si aparece.", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Flow puede bloquear el cambio de launcher. Revisá Aplicaciones predeterminadas en Ajustes.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == HOME_ROLE_REQUEST) {
+            if (Build.VERSION.SDK_INT >= 29) {
+                RoleManager rm = (RoleManager) getSystemService(ROLE_SERVICE);
+                if (rm != null && rm.isRoleHeld(RoleManager.ROLE_HOME))
+                    Toast.makeText(this, "¡PHILIPS RETRO es ahora tu pantalla de inicio!", Toast.LENGTH_LONG).show();
+                else Toast.makeText(this, "No se cambió el launcher predeterminado.", Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     private void addSettingRow(LinearLayout parent, String title, String glyph, Runnable action) {
@@ -452,116 +516,282 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER);
-        page.setPadding(dp(14), dp(12), dp(14), dp(12));
+        page.setPadding(dp(12), dp(10), dp(12), dp(10));
         page.setBackground(shape(0xDDE8F0E5, 0xFF39727A, 2, 2));
+
         TextView title = label("ACTUALIZACIONES", 17, INK, true);
         title.setGravity(Gravity.CENTER);
-        page.addView(title, new LinearLayout.LayoutParams(-1, dp(42)));
-        TextView body = label("PHILIPS RETRO OS  v0.2.0\n\nEl canal de actualizaciones se está preparando.\n\nCuando publiquemos una versión estable, el televisor podrá avisarte desde este menú.", 13, INK, false);
-        body.setGravity(Gravity.CENTER);
-        body.setPadding(dp(8), dp(12), dp(8), dp(12));
-        page.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+        title.setBackground(shape(0xFFB9DCD4, 0xFF628D87, 1, 1));
+        page.addView(title, new LinearLayout.LayoutParams(-1, dp(36)));
+
+        TextView current = label("VERSIÓN INSTALADA: " + BuildConfig.VERSION_NAME, 11, INK, true);
+        current.setGravity(Gravity.CENTER);
+        page.addView(current, new LinearLayout.LayoutParams(-1, dp(32)));
+
+        updateStatusView = label(updateMessage, 12, INK, false);
+        updateStatusView.setGravity(Gravity.CENTER);
+        updateStatusView.setPadding(dp(8), dp(8), dp(8), dp(8));
+        page.addView(updateStatusView, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        addSettingRow(page, checkingUpdate ? "BUSCANDO…" : "BUSCAR ACTUALIZACIONES", "↻",
+                () -> checkForUpdates(true));
+
+        if (availableApkUrl != null && isNewerVersion(availableVersion, BuildConfig.VERSION_NAME)) {
+            addSettingRow(page, downloadingUpdate ? "DESCARGANDO…" : "INSTALAR " + availableVersion, "⬇",
+                    this::downloadAndInstallUpdate);
+        }
         contentArea.addView(page, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    @Override public void onBackPressed() {
-        if (!"INICIO".equals(currentPage)) {
-            showPage("INICIO");
-            if (!menuItems.isEmpty()) menuItems.get(0).requestFocus();
-        } else {
-            super.onBackPressed();
+    private void checkForUpdates(boolean userInitiated) {
+        if (checkingUpdate) return;
+        checkingUpdate = true;
+        if (userInitiated) {
+            updateMessage = "Conectando con GitHub para buscar versiones…";
+            if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
         }
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(RELEASE_API);
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(12000);
+                connection.setRequestProperty("Accept", "application/vnd.github+json");
+                connection.setRequestProperty("User-Agent", "PHILIPS-RETRO-OS");
+                int code = connection.getResponseCode();
+                if (code == 404) {
+                    getPrefs().edit().putLong("last_update_check", System.currentTimeMillis()).apply();
+                    runOnUiThread(() -> {
+                        checkingUpdate = false;
+                        availableVersion = null;
+                        availableApkUrl = null;
+                        setUpdateBadge(false);
+                        updateMessage = "Todavía no hay una versión estable publicada.\n\nEsta instalación es una versión de prueba. Cuando publiquemos la primera versión estable, las nuevas versiones aparecerán aquí.";
+                        if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
+                    });
+                    return;
+                }
+                if (code < 200 || code >= 300) throw new Exception("GitHub respondió HTTP " + code);
+                StringBuilder jsonText = new StringBuilder();
+                try (InputStream in = connection.getInputStream()) {
+                    byte[] buffer = new byte[4096];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) jsonText.append(new String(buffer, 0, count, "UTF-8"));
+                }
+                JSONObject release = new JSONObject(jsonText.toString());
+                String tag = release.optString("tag_name", "").replaceFirst("^[vV]", "");
+                String notes = release.optString("body", "");
+                String apkUrl = null;
+                JSONArray assets = release.optJSONArray("assets");
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject asset = assets.optJSONObject(i);
+                        if (asset == null) continue;
+                        String name = asset.optString("name", "");
+                        if (name.toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                            apkUrl = asset.optString("browser_download_url", null);
+                            if (apkUrl != null && !apkUrl.isEmpty()) break;
+                        }
+                    }
+                }
+                final String finalTag = tag;
+                final String finalUrl = apkUrl;
+                final String finalNotes = notes;
+                getPrefs().edit().putLong("last_update_check", System.currentTimeMillis()).apply();
+                runOnUiThread(() -> {
+                    checkingUpdate = false;
+                    availableVersion = finalTag;
+                    availableApkUrl = finalUrl;
+                    releaseNotes = finalNotes;
+                    boolean newer = finalUrl != null && isNewerVersion(finalTag, BuildConfig.VERSION_NAME);
+                    setUpdateBadge(newer);
+                    if (newer) updateMessage = "¡HAY UNA NUEVA VERSIÓN!\n\nPHILIPS RETRO OS " + finalTag +
+                            "\n\n" + (finalNotes.isEmpty() ? "Mejoras y novedades disponibles." : trimNotes(finalNotes)) +
+                            "\n\nSeleccioná INSTALAR para descargarla.";
+                    else if (finalUrl == null) updateMessage = "Encontré la versión " + finalTag + ", pero todavía no tiene un APK adjunto.";
+                    else updateMessage = "Tu PHILIPS RETRO OS está actualizado.\n\nÚltima versión estable: " + finalTag;
+                    if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
+                    if (userInitiated) Toast.makeText(this, newer ? "Hay una actualización disponible." : "No hay actualizaciones nuevas.", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                final String message = e.getMessage() == null ? "Error de conexión" : e.getMessage();
+                runOnUiThread(() -> {
+                    checkingUpdate = false;
+                    updateMessage = "No se pudo comprobar la actualización.\n\nRevisá la conexión a Internet e intentá nuevamente.\n" + message;
+                    if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
+                    if (userInitiated) Toast.makeText(this, "No se pudo conectar con GitHub.", Toast.LENGTH_LONG).show();
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private String trimNotes(String notes) {
+        String clean = notes.replaceAll("(?m)^#+\\s*", "").trim();
+        return clean.length() > 240 ? clean.substring(0, 237) + "…" : clean;
+    }
+
+    private boolean isNewerVersion(String remote, String local) {
+        if (remote == null || remote.trim().isEmpty()) return false;
+        int[] a = versionParts(remote);
+        int[] b = versionParts(local);
+        for (int i = 0; i < 3; i++) {
+            if (a[i] > b[i]) return true;
+            if (a[i] < b[i]) return false;
+        }
+        return false;
+    }
+
+    private int[] versionParts(String value) {
+        int[] result = {0, 0, 0};
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(\\d+)").matcher(value);
+        int i = 0;
+        while (matcher.find() && i < 3) result[i++] = Integer.parseInt(matcher.group(1));
+        return result;
+    }
+
+    private void downloadAndInstallUpdate() {
+        if (availableApkUrl == null || downloadingUpdate) return;
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Permitir instalación")
+                    .setMessage("Android necesita permiso para que PHILIPS RETRO OS instale sus actualizaciones. En la siguiente pantalla habilitá «Permitir desde esta fuente» y volvé aquí.")
+                    .setPositiveButton("ABRIR AJUSTES", (d, w) -> {
+                        Intent permission = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName()));
+                        startActivity(permission);
+                    })
+                    .setNegativeButton("CANCELAR", null).show();
+            return;
+        }
+        downloadingUpdate = true;
+        updateMessage = "Descargando PHILIPS RETRO OS " + availableVersion + "…";
+        if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
+        final String url = availableApkUrl;
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            File apk = null;
+            try {
+                connection = (HttpURLConnection) new URL(url).openConnection();
+                connection.setConnectTimeout(20000);
+                connection.setReadTimeout(30000);
+                connection.setRequestProperty("User-Agent", "PHILIPS-RETRO-OS");
+                connection.setInstanceFollowRedirects(true);
+                if (connection.getResponseCode() < 200 || connection.getResponseCode() >= 300)
+                    throw new Exception("No se pudo descargar el APK.");
+                File directory = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                if (directory == null) directory = getFilesDir();
+                apk = new File(directory, "philips-retro-update.apk");
+                try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(apk)) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                    out.getFD().sync();
+                }
+                PackageInfo archive = getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+                if (archive == null || !getPackageName().equals(archive.packageName))
+                    throw new Exception("El APK no corresponde a esta variante de PHILIPS RETRO OS. Instalá la versión estable inicial desde Releases.");
+                final File readyApk = apk;
+                runOnUiThread(() -> {
+                    downloadingUpdate = false;
+                    updateMessage = "Descarga completa. Android abrirá el instalador para confirmar la actualización.";
+                    if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
+                    installApk(readyApk);
+                });
+            } catch (Exception e) {
+                if (apk != null) apk.delete();
+                final String message = e.getMessage() == null ? "Error al descargar" : e.getMessage();
+                runOnUiThread(() -> {
+                    downloadingUpdate = false;
+                    updateMessage = "No se pudo descargar o validar el APK.\n" + message;
+                    if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
+                    Toast.makeText(this, "Falló la descarga de la actualización.", Toast.LENGTH_LONG).show();
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private void installApk(File apk) {
+        try {
+            PackageInstaller installer = getPackageManager().getPackageInstaller();
+            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            int sessionId = installer.createSession(params);
+            try (PackageInstaller.Session session = installer.openSession(sessionId);
+                 InputStream in = new FileInputStream(apk);
+                 OutputStream out = session.openWrite("philips-retro-update", 0, apk.length())) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                session.fsync(out);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+                PendingIntent status = PendingIntent.getBroadcast(this, sessionId,
+                        new Intent(this, InstallStatusReceiver.class), flags);
+                session.commit(status.getIntentSender());
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "No se pudo iniciar el instalador: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private SharedPreferences getPrefs() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE);
+    }
+
+    private void addSettingRow(LinearLayout parent, String title, String glyph, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(5), dp(8), dp(5));
+        row.setFocusable(true);
+        row.setBackground(shape(0xFFF4F4DF, 0xFF6F9A91, 1, 1));
+        TextView icon = label(glyph, 20, INK, true);
+        icon.setGravity(Gravity.CENTER);
+        row.addView(icon, new LinearLayout.LayoutParams(dp(38), -1));
+        TextView text = label(title, 11, INK, true);
+        row.addView(text, new LinearLayout.LayoutParams(0, -1, 1));
+        row.setOnFocusChangeListener((v, f) -> row.setBackground(shape(f ? 0xFFFFF0A8 : 0xFFF4F4DF,
+                f ? 0xFFD45B35 : 0xFF6F9A91, f ? 3 : 1, 1)));
+        row.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(54));
+        lp.setMargins(0, dp(6), 0, dp(2));
+        parent.addView(row, lp);
     }
 
     private class RetroSceneView extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         RetroSceneView(Activity context) { super(context); }
-
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
             float w = getWidth(), h = getHeight();
             p.setShader(new android.graphics.LinearGradient(0, 0, 0, h * .64f,
                     new int[]{0xFF2C9FC1, 0xFFB4DCCF, 0xFFDAE6C9}, null, android.graphics.Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, w, h, p);
-            p.setShader(null);
-            // Clouds
+            c.drawRect(0, 0, w, h, p); p.setShader(null);
             p.setColor(0xBFFFFFFF);
-            c.drawOval(w*.54f, h*.15f, w*.67f, h*.20f, p);
-            c.drawOval(w*.59f, h*.12f, w*.73f, h*.21f, p);
-            c.drawOval(w*.68f, h*.16f, w*.78f, h*.20f, p);
-            c.drawOval(w*.80f, h*.27f, w*.91f, h*.31f, p);
-            c.drawOval(w*.84f, h*.24f, w*.95f, h*.32f, p);
-
-            // Ocean
-            p.setShader(new android.graphics.LinearGradient(0, h*.55f, 0, h,
-                    new int[]{0xFF258DA3, 0xFF0C6278, 0xFF063C55}, null, android.graphics.Shader.TileMode.CLAMP));
-            c.drawRect(0, h*.55f, w, h, p);
-            p.setShader(null);
-            p.setStrokeWidth(Math.max(1f, w*.002f));
-            for (int i=0;i<18;i++) {
-                float y=h*(.59f+i*.023f);
-                p.setColor(i%2==0?0x997EE0D3:0x7779C6C6);
-                p.setStyle(Paint.Style.STROKE);
-                Path wave=new Path();
-                wave.moveTo(w*.02f,y);
-                wave.cubicTo(w*.18f,y-h*.018f,w*.27f,y+h*.012f,w*.42f,y);
-                wave.cubicTo(w*.60f,y-h*.012f,w*.77f,y+h*.015f,w*.98f,y-h*.003f);
-                c.drawPath(wave,p);
-            }
-            p.setStyle(Paint.Style.FILL);
-
-            // Distant coast
-            p.setColor(0xFF315E58);
-            Path coast=new Path();
-            coast.moveTo(0,h*.58f); coast.lineTo(w*.18f,h*.53f); coast.lineTo(w*.30f,h*.57f);
-            coast.lineTo(w*.43f,h*.55f); coast.lineTo(w*.52f,h*.60f); coast.lineTo(0,h*.64f); coast.close();
-            c.drawPath(coast,p);
-
-            // Rocky island
-            p.setColor(0xFF626F68);
-            Path rock=new Path();
-            rock.moveTo(w*.39f,h*.73f); rock.lineTo(w*.48f,h*.66f); rock.lineTo(w*.56f,h*.68f);
-            rock.lineTo(w*.64f,h*.61f); rock.lineTo(w*.72f,h*.67f); rock.lineTo(w*.82f,h*.64f);
-            rock.lineTo(w*.96f,h*.75f); rock.lineTo(w*.91f,h*.84f); rock.lineTo(w*.48f,h*.84f); rock.close();
-            c.drawPath(rock,p);
-            p.setColor(0xFF9AA093);
-            Path highlight=new Path();
-            highlight.moveTo(w*.48f,h*.70f); highlight.lineTo(w*.56f,h*.68f); highlight.lineTo(w*.64f,h*.62f);
-            highlight.lineTo(w*.70f,h*.68f); highlight.lineTo(w*.61f,h*.70f); highlight.lineTo(w*.54f,h*.74f); highlight.close();
-            c.drawPath(highlight,p);
-
-            // Lighthouse
-            p.setColor(0xFFF0EBD6);
-            Path tower=new Path();
-            tower.moveTo(w*.69f,h*.23f); tower.lineTo(w*.76f,h*.23f); tower.lineTo(w*.79f,h*.66f);
-            tower.lineTo(w*.66f,h*.66f); tower.close();
-            c.drawPath(tower,p);
-            p.setColor(0xFFB8C4B8);
-            c.drawRect(w*.69f,h*.29f,w*.76f,h*.33f,p);
-            c.drawRect(w*.68f,h*.43f,w*.77f,h*.46f,p);
-            p.setColor(0xFF263F4A);
-            c.drawRect(w*.675f,h*.205f,w*.775f,h*.24f,p);
-            c.drawRect(w*.687f,h*.17f,w*.763f,h*.205f,p);
-            p.setColor(0xFF1B3540);
-            c.drawRect(w*.70f,h*.14f,w*.75f,h*.17f,p);
-            p.setColor(0xFFFFE7A0);
-            c.drawRect(w*.704f,h*.176f,w*.746f,h*.20f,p);
-            p.setColor(0xFF263F4A);
-            c.drawRect(w*.655f,h*.66f,w*.805f,h*.68f,p);
-            // Light beam
-            p.setColor(0x44FFF4C1);
-            Path beam=new Path();
-            beam.moveTo(w*.70f,h*.18f); beam.lineTo(w*.42f,h*.10f); beam.lineTo(w*.44f,h*.27f); beam.close();
-            c.drawPath(beam,p);
-
-            // Subtle CRT vignette and scanlines
-            p.setColor(0x16000000);
-            for (int y=0;y<h;y+=4) c.drawRect(0,y,w,y+1,p);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(dp(5));
-            p.setColor(0x33000000);
-            c.drawRect(0,0,w,h,p);
-            p.setStyle(Paint.Style.FILL);
+            c.drawOval(w*.54f,h*.15f,w*.67f,h*.20f,p); c.drawOval(w*.59f,h*.12f,w*.73f,h*.21f,p);
+            c.drawOval(w*.68f,h*.16f,w*.78f,h*.20f,p); c.drawOval(w*.80f,h*.27f,w*.91f,h*.31f,p);
+            c.drawOval(w*.84f,h*.24f,w*.95f,h*.32f,p);
+            p.setShader(new android.graphics.LinearGradient(0,h*.55f,0,h,
+                    new int[]{0xFF258DA3,0xFF0C6278,0xFF063C55},null,android.graphics.Shader.TileMode.CLAMP));
+            c.drawRect(0,h*.55f,w,h,p); p.setShader(null);
+            p.setStrokeWidth(Math.max(1f,w*.002f));
+            for(int i=0;i<18;i++){float y=h*(.59f+i*.023f);p.setColor(i%2==0?0x997EE0D3:0x7779C6C6);p.setStyle(Paint.Style.STROKE);Path wave=new Path();wave.moveTo(w*.02f,y);wave.cubicTo(w*.18f,y-h*.018f,w*.27f,y+h*.012f,w*.42f,y);wave.cubicTo(w*.60f,y-h*.012f,w*.77f,y+h*.015f,w*.98f,y-h*.003f);c.drawPath(wave,p);}p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF315E58);Path coast=new Path();coast.moveTo(0,h*.58f);coast.lineTo(w*.18f,h*.53f);coast.lineTo(w*.30f,h*.57f);coast.lineTo(w*.43f,h*.55f);coast.lineTo(w*.52f,h*.60f);coast.lineTo(0,h*.64f);coast.close();c.drawPath(coast,p);
+            p.setColor(0xFF626F68);Path rock=new Path();rock.moveTo(w*.39f,h*.73f);rock.lineTo(w*.48f,h*.66f);rock.lineTo(w*.56f,h*.68f);rock.lineTo(w*.64f,h*.61f);rock.lineTo(w*.72f,h*.67f);rock.lineTo(w*.82f,h*.64f);rock.lineTo(w*.96f,h*.75f);rock.lineTo(w*.91f,h*.84f);rock.lineTo(w*.48f,h*.84f);rock.close();c.drawPath(rock,p);
+            p.setColor(0xFF9AA093);Path highlight=new Path();highlight.moveTo(w*.48f,h*.70f);highlight.lineTo(w*.56f,h*.68f);highlight.lineTo(w*.64f,h*.62f);highlight.lineTo(w*.70f,h*.68f);highlight.lineTo(w*.61f,h*.70f);highlight.lineTo(w*.54f,h*.74f);highlight.close();c.drawPath(highlight,p);
+            p.setColor(0xFFF0EBD6);Path tower=new Path();tower.moveTo(w*.69f,h*.23f);tower.lineTo(w*.76f,h*.23f);tower.lineTo(w*.79f,h*.66f);tower.lineTo(w*.66f,h*.66f);tower.close();c.drawPath(tower,p);
+            p.setColor(0xFFB8C4B8);c.drawRect(w*.69f,h*.29f,w*.76f,h*.33f,p);c.drawRect(w*.68f,h*.43f,w*.77f,h*.46f,p);
+            p.setColor(0xFF263F4A);c.drawRect(w*.675f,h*.205f,w*.775f,h*.24f,p);c.drawRect(w*.687f,h*.17f,w*.763f,h*.205f,p);
+            p.setColor(0xFF1B3540);c.drawRect(w*.70f,h*.14f,w*.75f,h*.17f,p);
+            p.setColor(0xFFFFE7A0);c.drawRect(w*.704f,h*.176f,w*.746f,h*.20f,p);
+            p.setColor(0xFF263F4A);c.drawRect(w*.655f,h*.66f,w*.805f,h*.68f,p);
+            p.setColor(0x44FFF4C1);Path beam=new Path();beam.moveTo(w*.70f,h*.18f);beam.lineTo(w*.42f,h*.10f);beam.lineTo(w*.44f,h*.27f);beam.close();c.drawPath(beam,p);
+            p.setColor(0x16000000);for(int y=0;y<h;y+=4)c.drawRect(0,y,w,y+1,p);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(5));p.setColor(0x33000000);c.drawRect(0,0,w,h,p);p.setStyle(Paint.Style.FILL);
         }
     }
 }

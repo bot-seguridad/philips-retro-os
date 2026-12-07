@@ -4,23 +4,22 @@ Launcher Android TV de estética retro para pantallas CRT 4:3, control remoto y 
 
 ## Estado del proyecto
 
-- Versión estable actual: **0.4.0 (publicada)**.
-- Release: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.0
-- APK: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.0/app-release.apk
+- Versión estable actual: **0.4.1 (publicada)**.
+- Release: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.1
+- APK: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.1/app-release.apk
 - Repositorio: https://github.com/bot-seguridad/philips-retro-os
 - Rama principal: `main`.
 - Aplicación Android: `com.philips.retroos`.
 
-## Cambios de 0.4.0
+## Cambios de 0.4.1
 
-- Diagnóstico del launcher HOME predeterminado.
-- Detección de aplicaciones instaladas cuyo nombre o paquete contiene FLOW.
-- Acceso a la pantalla de información de Flow o del launcher actual para revisar si Android ofrece la opción Deshabilitar.
-- Verificación del launcher al regresar de Ajustes de Android.
-- Prueba de la resolución HOME de Android.
-- Conserva el registro HOME/DEFAULT de Android y la actividad `singleTask`.
+- Reemplaza el botón de diagnóstico HOME/Flow en Ajustes por **ADMINISTRAR FLOW**.
+- Abre directamente la pantalla nativa de información de la aplicación cuyo nombre visible es exactamente Flow.
+- Evita seleccionar automáticamente servicios auxiliares como Flow Protection Check.
+- Si no puede identificar la aplicación principal sin ambigüedad, muestra una lista con nombres y package IDs para que el usuario elija.
+- No deshabilita aplicaciones automáticamente y conserva el registro HOME/DEFAULT y la actividad `singleTask`.
 
-**Límite importante:** una aplicación Android normal no puede deshabilitar por sí sola otra aplicación ni interceptar la tecla HOME protegida. Si Android ya reconoce PHILIPS RETRO OS como launcher pero el botón físico abre Flow, el firmware puede estar interceptando la tecla. El diagnóstico ayuda a separar ambos casos; no garantiza saltarse una restricción del fabricante.
+**Límite importante:** Android permite abrir la información de una aplicación, pero no permite que un launcher normal deshabilite otra app por sí solo ni que intercepte la tecla HOME protegida. Si el botón físico sigue abriendo Flow, el firmware puede estar interceptando la tecla.
 
 ## Rutas importantes
 
@@ -62,18 +61,17 @@ No imprimir, copiar al código, subir al repositorio ni regenerar esos secretos.
 
 ## Trabajo pendiente: botón HOME y Flow
 
-La app se registra como HOME y DEFAULT en el Manifest, usa `RoleManager.ROLE_HOME` cuando está disponible y procesa el intent HOME. La versión 0.4.0 agrega diagnóstico de launcher, búsqueda de Flow y acceso a información de aplicaciones.
+La app se registra como HOME y DEFAULT en el Manifest, usa `RoleManager.ROLE_HOME` cuando está disponible y procesa el intent HOME. La versión 0.4.1 agrega un acceso directo a la información Android de la aplicación Flow principal.
 
 Pasos para probar:
 
-1. Abrir **Ajustes → Diagnóstico y reparar HOME / Flow**.
-2. Leer el launcher y paquete que Android reconoce como predeterminado.
-3. Abrir la información de Flow si aparece en la lista.
-4. Si Android muestra **Deshabilitar**, el usuario puede decidir deshabilitarlo manualmente; no deshabilitar paquetes desconocidos ni servicios esenciales.
-5. Volver a seleccionar PHILIPS RETRO OS como inicio.
-6. Regresar a la app, leer la verificación y probar el botón físico HOME.
+1. Abrir **Ajustes → ADMINISTRAR FLOW**.
+2. Comprobar que Android abre la información de la aplicación Flow (no Flow Protection Check).
+3. Revisar si aparece **Deshabilitar**. No pulsarlo todavía; primero confirmar el package ID y compartir una foto de esa pantalla.
+4. Si no aparece Flow o hay varias coincidencias, revisar la lista y elegir únicamente la aplicación principal identificada como Flow.
+5. Después de revisar App Info, volver a PHILIPS RETRO OS y probar el botón físico HOME.
 
-Si el diagnóstico confirma que PHILIPS RETRO OS ya es el launcher predeterminado, pero la tecla física sigue abriendo Flow, investigar el firmware y las opciones del fabricante. No afirmar que una app normal puede interceptar HOME. No rootear, borrar paquetes del sistema ni ejecutar comandos ADB destructivos sin identificar el paquete exacto, explicar el riesgo y obtener aprobación del usuario.
+Android puede impedir deshabilitar aplicaciones preinstaladas. Si el botón físico sigue abriendo Flow aunque PHILIPS RETRO OS sea el launcher predeterminado, investigar el firmware y las opciones del fabricante. No rootear, borrar paquetes del sistema ni ejecutar comandos ADB destructivos sin identificar el paquete exacto, explicar el riesgo y obtener aprobación del usuario.
 
 ## Reglas para cualquier asistente que continúe el proyecto
 

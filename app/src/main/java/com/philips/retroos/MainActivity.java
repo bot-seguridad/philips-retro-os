@@ -17,6 +17,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -78,8 +79,10 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final List<MenuItemView> menuItems = new ArrayList<>();
+    private final List<String> menuActions = new ArrayList<>();
     private FrameLayout root;
     private FrameLayout contentArea;
+    private LinearLayout menuColumn;
     private ScrollView activeScrollView;
     private View lastContentFocus;
     private TextView clock;
@@ -95,8 +98,9 @@ public class MainActivity extends Activity {
     // Set only when we return from Android's Home/App details settings.
     private boolean homeVerificationPending = false;
 
-    private final String[] menuLabels = {"Inicio", "Aplicaciones", "Flow TV", "YouTube", "Multimedia", "Favoritos", "Ajustes", "Actualizar"};
-    private final String[] menuIcons = {"⌂", "▦", "▶", "▷", "♫", "★", "⚙", "↻"};
+    private static final String PREF_SHORTCUT_FLOW = "shortcut_flow_component";
+    private static final String PREF_SHORTCUT_YOUTUBE = "shortcut_youtube_component";
+    private static final String PREF_CUSTOM_SHORTCUTS = "custom_shortcuts_json";
     private final int[] menuColors = {
             0xFFD9E1D5, 0xFFE5E0D1, 0xFFD7E0DC, 0xFFE7D9CF,
             0xFFDDD9D0, 0xFFE8E1C9, 0xFFD9E0D2, 0xFFE6D8CE
@@ -243,19 +247,14 @@ public class MainActivity extends Activity {
         sub.setBackground(shape(PANEL, BORDER, 1, 0));
         panel.addView(sub, new LinearLayout.LayoutParams(-1, dp(24)));
 
-        LinearLayout menuColumn = new LinearLayout(this);
+        ScrollView menuScroll = new ScrollView(this);
+        menuScroll.setSmoothScrollingEnabled(true);
+        menuScroll.setVerticalScrollBarEnabled(false);
+        menuColumn = new LinearLayout(this);
         menuColumn.setOrientation(LinearLayout.VERTICAL);
-        panel.addView(menuColumn, new LinearLayout.LayoutParams(-1, 0, 1));
-        for (int i = 0; i < menuLabels.length; i++) {
-            final int index = i;
-            MenuItemView item = new MenuItemView(menuIcons[i], menuLabels[i], menuColors[i]);
-            item.setFocusable(true);
-            item.setClickable(true);
-            item.setOnFocusChangeListener((v, focused) -> item.setSelectedLook(focused));
-            item.setOnClickListener(v -> activateMenu(index));
-            menuColumn.addView(item, new LinearLayout.LayoutParams(-1, 0, 1));
-            menuItems.add(item);
-        }
+        menuScroll.addView(menuColumn, new ScrollView.LayoutParams(-1, -2));
+        panel.addView(menuScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        populateMenuItems();
 
         TextView footer = label("OK  SELECCIONAR   •   BACK  VOLVER", 8, INK, true);
         footer.setGravity(Gravity.CENTER);
@@ -286,11 +285,13 @@ public class MainActivity extends Activity {
     }
 
     private class MenuItemView extends LinearLayout {
-        private final TextView icon;
+        private final FrameLayout iconBox;
+        private final TextView glyphView;
         private final TextView text;
         private final int baseColor;
         private final String baseTitle;
-        MenuItemView(String glyph, String title, int color) {
+
+        MenuItemView(String glyph, String title, int color, Drawable appIcon) {
             super(MainActivity.this);
             baseColor = color;
             baseTitle = title;
@@ -299,30 +300,389 @@ public class MainActivity extends Activity {
             setPadding(dp(3), dp(2), dp(3), dp(2));
             setFocusable(true);
             setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-            icon = label(glyph, 22, INK, true);
-            icon.setGravity(Gravity.CENTER);
-            icon.setBackground(shape(color, BORDER, 1, 1));
-            addView(icon, new LinearLayout.LayoutParams(dp(43), -1));
+
+            iconBox = new FrameLayout(MainActivity.this);
+            iconBox.setBackground(shape(color, BORDER, 1, 1));
+            glyphView = label(glyph, 22, INK, true);
+            glyphView.setGravity(Gravity.CENTER);
+            iconBox.addView(glyphView, new FrameLayout.LayoutParams(-1, -1));
+            if (appIcon != null) {
+                ImageView image = new ImageView(MainActivity.this);
+                image.setImageDrawable(appIcon);
+                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                image.setPadding(dp(5), dp(5), dp(5), dp(5));
+                iconBox.addView(image, new FrameLayout.LayoutParams(-1, -1));
+                glyphView.setVisibility(View.GONE);
+            }
+            addView(iconBox, new LinearLayout.LayoutParams(dp(43), -1));
+
             text = label(title.toUpperCase(new Locale("es", "AR")), 12, INK, true);
+            text.setSingleLine(true);
             text.setPadding(dp(9), 0, dp(3), 0);
             addView(text, new LinearLayout.LayoutParams(0, -1, 1));
             setSelectedLook(false);
         }
+
         void setSelectedLook(boolean focused) {
             int fill = focused ? ACCENT : PANEL;
             int edge = focused ? ACCENT_DARK : BORDER;
             setBackground(shape(fill, edge, focused ? 2 : 1, 0));
             text.setTextColor(focused ? PAPER : INK);
-            icon.setBackground(shape(focused ? ACCENT_DARK : baseColor, edge, 1, 0));
+            iconBox.setBackground(shape(focused ? ACCENT_DARK : baseColor, edge, 1, 0));
         }
+
         void setHasUpdate(boolean hasUpdate) {
             text.setText((baseTitle + (hasUpdate ? "  • NUEVO" : "")).toUpperCase(new Locale("es", "AR")));
             text.setTextColor(hasUpdate ? ACCENT_DARK : INK);
         }
     }
 
+    private void addMenuItem(String action, String title, String glyph, int color, Drawable appIcon) {
+        final int index = menuItems.size();
+        MenuItemView item = new MenuItemView(glyph, title, color, appIcon);
+        item.setOnFocusChangeListener((v, focused) -> item.setSelectedLook(focused));
+        item.setOnClickListener(v -> activateMenu(index));
+        menuColumn.addView(item, new LinearLayout.LayoutParams(-1, dp(50)));
+        menuItems.add(item);
+        menuActions.add(action);
+    }
+
+    private void populateMenuItems() {
+        if (menuColumn == null) return;
+        menuColumn.removeAllViews();
+        menuItems.clear();
+        menuActions.clear();
+
+        addMenuItem("HOME", "Inicio", "⌂", menuColors[0], null);
+        addMenuItem("APPS", "Aplicaciones", "▦", menuColors[1], null);
+
+        ResolveInfo flow = getBuiltinShortcutTarget("flow");
+        ResolveInfo youtube = getBuiltinShortcutTarget("youtube");
+        addMenuItem("FLOW", getBuiltinShortcutTitle("flow", "Flow TV"), "▶", menuColors[2], loadAppIcon(flow));
+        addMenuItem("YOUTUBE", getBuiltinShortcutTitle("youtube", "YouTube"), "▷", menuColors[3], loadAppIcon(youtube));
+
+        for (String component : getCustomShortcutComponents()) {
+            ResolveInfo info = findResolveInfoByComponent(component);
+            if (info != null) {
+                addMenuItem("CUSTOM|" + component, info.loadLabel(getPackageManager()).toString(),
+                        "◈", menuColors[3], loadAppIcon(info));
+            }
+        }
+
+        addMenuItem("MULTIMEDIA", "Multimedia", "♫", menuColors[4], null);
+        addMenuItem("FAVORITES", "Favoritos", "★", menuColors[5], null);
+        addMenuItem("SETTINGS", "Ajustes", "⚙", menuColors[6], null);
+        addMenuItem("UPDATE", "Actualizar", "↻", menuColors[7], null);
+    }
+
+    private int findMenuActionIndex(String action) {
+        return menuActions.indexOf(action);
+    }
+
+    private void rebuildMenuItems() {
+        populateMenuItems();
+    }
+
+    private interface AppSelectionListener {
+        void onSelected(ResolveInfo info);
+    }
+
+    private ResolveInfo findResolveInfoByComponent(String flattened) {
+        if (flattened == null || flattened.trim().isEmpty()) return null;
+        ComponentName component = ComponentName.unflattenFromString(flattened);
+        if (component == null) return null;
+        for (ResolveInfo info : installedApps()) {
+            if (component.getPackageName().equals(info.activityInfo.packageName)
+                    && component.getClassName().equals(info.activityInfo.name)) return info;
+        }
+        return null;
+    }
+
+    private String componentFor(ResolveInfo info) {
+        if (info == null || info.activityInfo == null) return "";
+        return new ComponentName(info.activityInfo.packageName, info.activityInfo.name).flattenToString();
+    }
+
+    private ResolveInfo findAppByName(String search) {
+        for (ResolveInfo info : installedApps()) {
+            String name = info.loadLabel(getPackageManager()).toString().toLowerCase(Locale.ROOT);
+            if (name.contains(search.toLowerCase(Locale.ROOT))) return info;
+        }
+        return null;
+    }
+
+    private ResolveInfo getBuiltinShortcutTarget(String key) {
+        String preference = "flow".equals(key) ? PREF_SHORTCUT_FLOW : PREF_SHORTCUT_YOUTUBE;
+        String saved = getPrefs().getString(preference, "");
+        ResolveInfo selected = findResolveInfoByComponent(saved);
+        if (selected != null) return selected;
+        return findAppByName("flow".equals(key) ? "flow" : "youtube");
+    }
+
+    private String getBuiltinShortcutTitle(String key, String defaultTitle) {
+        String preference = "flow".equals(key) ? PREF_SHORTCUT_FLOW : PREF_SHORTCUT_YOUTUBE;
+        String saved = getPrefs().getString(preference, "");
+        if (saved.isEmpty()) return defaultTitle;
+        ResolveInfo selected = findResolveInfoByComponent(saved);
+        return selected == null ? defaultTitle : selected.loadLabel(getPackageManager()).toString();
+    }
+
+    private Drawable loadAppIcon(ResolveInfo info) {
+        if (info == null) return null;
+        try { return info.loadIcon(getPackageManager()); }
+        catch (Exception ignored) { return null; }
+    }
+
+    private List<String> getCustomShortcutComponents() {
+        List<String> result = new ArrayList<>();
+        try {
+            JSONArray saved = new JSONArray(getPrefs().getString(PREF_CUSTOM_SHORTCUTS, "[]"));
+            for (int i = 0; i < saved.length(); i++) {
+                String value = saved.optString(i, "");
+                if (!value.isEmpty() && !result.contains(value)) result.add(value);
+            }
+        } catch (Exception ignored) {}
+        return result;
+    }
+
+    private void saveCustomShortcutComponents(List<String> components) {
+        JSONArray saved = new JSONArray();
+        for (String component : components) saved.put(component);
+        getPrefs().edit().putString(PREF_CUSTOM_SHORTCUTS, saved.toString()).apply();
+    }
+
+    private void activateMenu(int index) {
+        if (index < 0 || index >= menuActions.size()) return;
+        String action = menuActions.get(index);
+        switch (action) {
+            case "HOME": showPage("INICIO"); break;
+            case "APPS": showPage("APLICACIONES"); break;
+            case "FLOW": launchBuiltinShortcut("flow"); break;
+            case "YOUTUBE": launchBuiltinShortcut("youtube"); break;
+            case "MULTIMEDIA": showPage("MULTIMEDIA"); break;
+            case "FAVORITES": showPage("FAVORITOS"); break;
+            case "SETTINGS": showPage("AJUSTES"); break;
+            case "UPDATE": showPage("ACTUALIZAR"); break;
+            default:
+                if (action.startsWith("CUSTOM|")) launchShortcutComponent(action.substring("CUSTOM|".length()));
+                break;
+        }
+    }
+
+    private void launchBuiltinShortcut(String key) {
+        ResolveInfo info = getBuiltinShortcutTarget(key);
+        if (info != null) {
+            launchResolveInfo(info);
+        } else {
+            launchByName("flow".equals(key) ? "flow" : "youtube");
+        }
+    }
+
+    private void launchShortcutComponent(String component) {
+        ResolveInfo info = findResolveInfoByComponent(component);
+        if (info != null) launchResolveInfo(info);
+        else Toast.makeText(this, "La aplicación de este acceso ya no está instalada.", Toast.LENGTH_LONG).show();
+    }
+
+    private void launchByName(String search) {
+        ResolveInfo info = findAppByName(search);
+        if (info != null) {
+            launchResolveInfo(info);
+            return;
+        }
+        Toast.makeText(this, "No encontré " + search.toUpperCase(Locale.ROOT) + " entre tus aplicaciones", Toast.LENGTH_LONG).show();
+        showPage("APLICACIONES");
+    }
+
+    private void showShortcutSettings(int focusIndex) {
+        currentPage = "PERSONALIZAR_ACCESOS";
+        contentArea.removeAllViews();
+        lastContentFocus = null;
+
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(10), dp(8), dp(10), dp(8));
+        page.setBackground(shape(PAGE_BG, BORDER, 1, 1));
+
+        TextView title = label("PERSONALIZAR ACCESOS", 15, PAPER, true);
+        title.setGravity(Gravity.CENTER);
+        title.setBackground(shape(HEADER, BORDER, 1, 1));
+        page.addView(title, new LinearLayout.LayoutParams(-1, dp(34)));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setSmoothScrollingEnabled(true);
+        scroll.setVerticalScrollBarEnabled(true);
+        activeScrollView = scroll;
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        List<View> rows = new ArrayList<>();
+
+        rows.add(addShortcutSettingRow(list, "FLOW TV", getBuiltinShortcutTarget("flow"),
+                () -> showBuiltinShortcutActions("flow")));
+        rows.add(addShortcutSettingRow(list, "YOUTUBE", getBuiltinShortcutTarget("youtube"),
+                () -> showBuiltinShortcutActions("youtube")));
+
+        for (String component : getCustomShortcutComponents()) {
+            ResolveInfo info = findResolveInfoByComponent(component);
+            if (info != null) {
+                String name = info.loadLabel(getPackageManager()).toString();
+                rows.add(addShortcutSettingRow(list, name.toUpperCase(new Locale("es", "AR")), info,
+                        () -> showCustomShortcutActions(component)));
+            }
+        }
+
+        rows.add(addSettingRow(list, "AÑADIR APLICACIÓN AL MENÚ", "+", this::chooseAppToAdd));
+        rows.add(addSettingRow(list, "VOLVER A AJUSTES AVANZADOS", "↩", () -> showAdvancedSettings(5)));
+
+        scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        contentArea.addView(page, new FrameLayout.LayoutParams(-1, -1));
+        if (focusIndex >= 0 && focusIndex < rows.size()) focusContentView(rows.get(focusIndex));
+    }
+
+    private View addShortcutSettingRow(LinearLayout parent, String slot, ResolveInfo target, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(5), dp(8), dp(5));
+        row.setFocusable(true);
+        row.setBackground(shape(PAPER, BORDER, 1, 0));
+
+        ImageView icon = new ImageView(this);
+        Drawable drawable = loadAppIcon(target);
+        icon.setImageDrawable(drawable != null ? drawable :
+                getDrawable(android.R.drawable.sym_def_app_icon));
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setPadding(dp(3), dp(3), dp(3), dp(3));
+        icon.setBackground(shape(PANEL, BORDER, 1, 2));
+        row.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setGravity(Gravity.CENTER_VERTICAL);
+        labels.setPadding(dp(9), 0, 0, 0);
+        TextView heading = label(slot, 11, INK, true);
+        TextView detail = label(target == null ? "APLICACIÓN NO ENCONTRADA" :
+                "ABRE: " + target.loadLabel(getPackageManager()).toString(), 10, BORDER, false);
+        detail.setSingleLine(true);
+        labels.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+        labels.addView(detail, new LinearLayout.LayoutParams(-1, -2));
+        row.addView(labels, new LinearLayout.LayoutParams(0, -1, 1));
+
+        row.setOnFocusChangeListener((v, focused) -> {
+            row.setBackground(shape(focused ? ACCENT : PAPER,
+                    focused ? ACCENT_DARK : BORDER, focused ? 2 : 1, 0));
+            heading.setTextColor(focused ? PAPER : INK);
+            detail.setTextColor(focused ? PAPER : BORDER);
+        });
+        row.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(58));
+        lp.setMargins(0, dp(5), 0, dp(2));
+        parent.addView(row, lp);
+        return row;
+    }
+
+    private void showBuiltinShortcutActions(String key) {
+        String title = "flow".equals(key) ? "FLOW TV" : "YOUTUBE";
+        new AlertDialog.Builder(this)
+                .setTitle("PERSONALIZAR " + title)
+                .setItems(new String[]{"CAMBIAR APLICACIÓN", "RESTABLECER ORIGINAL"}, (dialog, which) -> {
+                    if (which == 0) chooseAppForBuiltinShortcut(key);
+                    else {
+                        String preference = "flow".equals(key) ? PREF_SHORTCUT_FLOW : PREF_SHORTCUT_YOUTUBE;
+                        getPrefs().edit().remove(preference).apply();
+                        rebuildMenuItems();
+                        showShortcutSettings("flow".equals(key) ? 0 : 1);
+                    }
+                })
+                .setNegativeButton("CANCELAR", null)
+                .show();
+    }
+
+    private void showCustomShortcutActions(String component) {
+        new AlertDialog.Builder(this)
+                .setTitle("PERSONALIZAR ACCESO")
+                .setItems(new String[]{"CAMBIAR APLICACIÓN", "ELIMINAR ACCESO"}, (dialog, which) -> {
+                    if (which == 0) chooseAppForCustomShortcut(component);
+                    else {
+                        List<String> saved = getCustomShortcutComponents();
+                        saved.remove(component);
+                        saveCustomShortcutComponents(saved);
+                        rebuildMenuItems();
+                        showShortcutSettings(2);
+                    }
+                })
+                .setNegativeButton("CANCELAR", null)
+                .show();
+    }
+
+    private void chooseAppForBuiltinShortcut(String key) {
+        showInstalledAppPicker("ELEGIR APLICACIÓN", info -> {
+            String preference = "flow".equals(key) ? PREF_SHORTCUT_FLOW : PREF_SHORTCUT_YOUTUBE;
+            getPrefs().edit().putString(preference, componentFor(info)).apply();
+            rebuildMenuItems();
+            showShortcutSettings("flow".equals(key) ? 0 : 1);
+        });
+    }
+
+    private void chooseAppForCustomShortcut(String oldComponent) {
+        showInstalledAppPicker("CAMBIAR APLICACIÓN", info -> {
+            List<String> saved = getCustomShortcutComponents();
+            int index = saved.indexOf(oldComponent);
+            String selected = componentFor(info);
+            if (index >= 0) saved.set(index, selected);
+            saveCustomShortcutComponents(saved);
+            rebuildMenuItems();
+            showShortcutSettings(2);
+        });
+    }
+
+    private void chooseAppToAdd() {
+        showInstalledAppPicker("AÑADIR APLICACIÓN", info -> {
+            String selected = componentFor(info);
+            List<String> saved = getCustomShortcutComponents();
+            if (saved.contains(selected)
+                    || selected.equals(getBuiltinComponent("flow"))
+                    || selected.equals(getBuiltinComponent("youtube"))) {
+                Toast.makeText(this, "Esa aplicación ya tiene un acceso en el menú.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            saved.add(selected);
+            saveCustomShortcutComponents(saved);
+            rebuildMenuItems();
+            showShortcutSettings(2 + saved.size());
+        });
+    }
+
+    private String getBuiltinComponent(String key) {
+        ResolveInfo info = getBuiltinShortcutTarget(key);
+        return componentFor(info);
+    }
+
+    private void showInstalledAppPicker(String title, AppSelectionListener callback) {
+        List<ResolveInfo> apps = new ArrayList<>();
+        for (ResolveInfo info : installedApps()) {
+            if (getPackageName().equals(info.activityInfo.packageName)
+                    || getPackageName().concat(".debug").equals(info.activityInfo.packageName)) continue;
+            apps.add(info);
+        }
+        if (apps.isEmpty()) {
+            Toast.makeText(this, "No encontré aplicaciones disponibles.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] labels = new String[apps.size()];
+        for (int i = 0; i < apps.size(); i++) {
+            labels[i] = apps.get(i).loadLabel(getPackageManager()).toString();
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setItems(labels, (dialog, which) -> callback.onSelected(apps.get(which)))
+                .setNegativeButton("CANCELAR", null)
+                .show();
+    }
+
     private void setUpdateBadge(boolean available) {
-        if (menuItems.size() >= 8) menuItems.get(7).setHasUpdate(available);
+        int index = findMenuActionIndex("UPDATE");
+        if (index >= 0 && index < menuItems.size()) menuItems.get(index).setHasUpdate(available);
     }
 
     private void activateMenu(int index) {
@@ -368,6 +728,8 @@ public class MainActivity extends Activity {
             showSettings(-1);
         } else if ("AJUSTES_AVANZADOS".equals(page)) {
             showAdvancedSettings(0);
+        } else if ("PERSONALIZAR_ACCESOS".equals(page)) {
+            showShortcutSettings(0);
         } else if ("ACTUALIZAR".equals(page)) {
             showUpdateInfo();
         }
@@ -392,12 +754,13 @@ public class MainActivity extends Activity {
     }
 
     private int menuIndexForCurrentPage() {
-        if ("APLICACIONES".equals(currentPage)) return 1;
-        if ("MULTIMEDIA".equals(currentPage)) return 4;
-        if ("FAVORITOS".equals(currentPage)) return 5;
-        if ("AJUSTES".equals(currentPage) || "AJUSTES_AVANZADOS".equals(currentPage)) return 6;
-        if ("ACTUALIZAR".equals(currentPage)) return 7;
-        return 0;
+        if ("APLICACIONES".equals(currentPage)) return findMenuActionIndex("APPS");
+        if ("MULTIMEDIA".equals(currentPage)) return findMenuActionIndex("MULTIMEDIA");
+        if ("FAVORITOS".equals(currentPage)) return findMenuActionIndex("FAVORITES");
+        if ("AJUSTES".equals(currentPage) || "AJUSTES_AVANZADOS".equals(currentPage)
+                || "PERSONALIZAR_ACCESOS".equals(currentPage)) return findMenuActionIndex("SETTINGS");
+        if ("ACTUALIZAR".equals(currentPage)) return findMenuActionIndex("UPDATE");
+        return findMenuActionIndex("HOME");
     }
 
     private void focusContentView(View target) {
@@ -462,17 +825,29 @@ public class MainActivity extends Activity {
 
     private List<ResolveInfo> installedApps() {
         PackageManager pm = getPackageManager();
-        Intent intent = new Intent(Intent.ACTION_MAIN);
-        intent.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
-        List<ResolveInfo> apps = pm.queryIntentActivities(intent, 0);
-        if (apps == null || apps.isEmpty()) {
-            intent.removeCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
-            intent.addCategory(Intent.CATEGORY_LAUNCHER);
-            apps = pm.queryIntentActivities(intent, 0);
+        List<ResolveInfo> apps = new ArrayList<>();
+        Set<String> seenPackages = new TreeSet<>();
+
+        Intent leanback = new Intent(Intent.ACTION_MAIN);
+        leanback.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
+        List<ResolveInfo> tvApps = pm.queryIntentActivities(leanback, 0);
+        if (tvApps != null) {
+            for (ResolveInfo info : tvApps) {
+                if (info.activityInfo != null && seenPackages.add(info.activityInfo.packageName)) apps.add(info);
+            }
         }
-        if (apps == null) return new ArrayList<>();
-        Collections.sort(apps, (a, b) -> pm.getApplicationLabel(a.activityInfo.applicationInfo).toString()
-                .compareToIgnoreCase(pm.getApplicationLabel(b.activityInfo.applicationInfo).toString()));
+
+        Intent launcher = new Intent(Intent.ACTION_MAIN);
+        launcher.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> phoneApps = pm.queryIntentActivities(launcher, 0);
+        if (phoneApps != null) {
+            for (ResolveInfo info : phoneApps) {
+                if (info.activityInfo != null && seenPackages.add(info.activityInfo.packageName)) apps.add(info);
+            }
+        }
+
+        Collections.sort(apps, (a, b) -> a.loadLabel(pm).toString()
+                .compareToIgnoreCase(b.loadLabel(pm).toString()));
         return apps;
     }
 
@@ -571,7 +946,6 @@ public class MainActivity extends Activity {
     private void launchResolveInfo(ResolveInfo info) {
         try {
             Intent launch = new Intent(Intent.ACTION_MAIN);
-            launch.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
             launch.setComponent(new ComponentName(info.activityInfo.packageName, info.activityInfo.name));
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(launch);
@@ -596,6 +970,7 @@ public class MainActivity extends Activity {
 
     private void showSettings(int focusIndex) {
         currentPage = "AJUSTES";
+        activeScrollView = null;
         contentArea.removeAllViews();
         lastContentFocus = null;
         LinearLayout page = new LinearLayout(this);
@@ -608,17 +983,16 @@ public class MainActivity extends Activity {
         title.setBackground(shape(HEADER, BORDER, 1, 1));
         page.addView(title, new LinearLayout.LayoutParams(-1, dp(34)));
 
-        View[] rows = new View[5];
+        View[] rows = new View[4];
         rows[0] = addSettingRow(page,
                 isDefaultHomeApp() ? "PHILIPS RETRO: INICIO PREDETERMINADO" : "USAR PHILIPS RETRO COMO INICIO (HOME)",
                 "⌂", this::requestHomeLauncher);
-        rows[1] = addSettingRow(page, "CONFIGURAR BUTTON MAPPER", "⌁", this::openButtonMapper);
-        rows[2] = addSettingRow(page, "ABRIR AJUSTES DE ANDROID", "⚙", () -> {
+        rows[1] = addSettingRow(page, "ABRIR AJUSTES DE ANDROID", "⚙", () -> {
             try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
             catch (Exception e) { Toast.makeText(this, "Ajustes no disponibles", Toast.LENGTH_SHORT).show(); }
         });
-        rows[3] = addSettingRow(page, "AJUSTES AVANZADOS", "▤", () -> showAdvancedSettings(0));
-        rows[4] = addSettingRow(page, "ACERCA DE PHILIPS RETRO OS  " + BuildConfig.VERSION_NAME, "ⓘ", () ->
+        rows[2] = addSettingRow(page, "AJUSTES AVANZADOS", "▤", () -> showAdvancedSettings(0));
+        rows[3] = addSettingRow(page, "ACERCA DE PHILIPS RETRO OS  " + BuildConfig.VERSION_NAME, "ⓘ", () ->
                 new AlertDialog.Builder(this).setTitle("PHILIPS RETRO OS")
                         .setMessage("Versión " + BuildConfig.VERSION_NAME + "\nDiseñado para pantallas CRT 4:3.\n\nProyecto comunitario independiente; no es un producto oficial de Philips.")
                         .setPositiveButton("ACEPTAR", null).show());
@@ -699,6 +1073,7 @@ public class MainActivity extends Activity {
 
     private void showAdvancedSettings(int focusIndex) {
         currentPage = "AJUSTES_AVANZADOS";
+        activeScrollView = null;
         contentArea.removeAllViews();
         lastContentFocus = null;
         LinearLayout page = new LinearLayout(this);
@@ -711,28 +1086,39 @@ public class MainActivity extends Activity {
         title.setBackground(shape(HEADER, BORDER, 1, 1));
         page.addView(title, new LinearLayout.LayoutParams(-1, dp(34)));
 
+        ScrollView scroll = new ScrollView(this);
+        scroll.setSmoothScrollingEnabled(true);
+        scroll.setVerticalScrollBarEnabled(true);
+        activeScrollView = scroll;
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+
         String userName = getPrefs().getString("user_name", "").trim();
         String userLabel = userName.isEmpty() ? "NO CONFIGURADO" : userName.toUpperCase(new Locale("es", "AR"));
-        View[] rows = new View[6];
-        rows[0] = addSettingRow(page, "NOMBRE DE USUARIO: " + userLabel, "ID", this::editUserName);
-        rows[1] = addSettingRow(page, "ACTUALIZACIONES AUTOMÁTICAS: " +
+        View[] rows = new View[7];
+        rows[0] = addSettingRow(list, "NOMBRE DE USUARIO: " + userLabel, "ID", this::editUserName);
+        rows[1] = addSettingRow(list, "ACTUALIZACIONES AUTOMÁTICAS: " +
                 (automaticUpdatesEnabled() ? "ACTIVADAS" : "DESACTIVADAS"), "↻", this::toggleAutomaticUpdates);
-        rows[2] = addSettingRow(page, "FRECUENCIA: CADA " + getUpdateIntervalSeconds() + " SEGUNDOS", "2", this::cycleUpdateInterval);
+        rows[2] = addSettingRow(list, "FRECUENCIA: CADA " + getUpdateIntervalSeconds() + " SEGUNDOS", "2", this::cycleUpdateInterval);
 
-        rows[3] = addSettingRow(page, "EFECTO CRT: " + (getPrefs().getBoolean("crt", false) ? "ACTIVADO" : "DESACTIVADO"),
+        rows[3] = addSettingRow(list, "EFECTO CRT: " + (getPrefs().getBoolean("crt", false) ? "ACTIVADO" : "DESACTIVADO"),
                 "▤", () -> {
                     boolean next = !getPrefs().getBoolean("crt", false);
                     getPrefs().edit().putBoolean("crt", next).apply();
                     Toast.makeText(this, "Efecto CRT " + (next ? "activado" : "desactivado"), Toast.LENGTH_SHORT).show();
                     showAdvancedSettings(3);
                 });
-        rows[4] = addSettingRow(page, "SONIDOS RETRO: " + (getPrefs().getBoolean("sounds", true) ? "ACTIVADOS" : "DESACTIVADOS"),
+        rows[4] = addSettingRow(list, "SONIDOS RETRO: " + (getPrefs().getBoolean("sounds", true) ? "ACTIVADOS" : "DESACTIVADOS"),
                 "♫", () -> {
                     boolean next = !getPrefs().getBoolean("sounds", true);
                     getPrefs().edit().putBoolean("sounds", next).apply();
                     showAdvancedSettings(4);
                 });
-        rows[5] = addSettingRow(page, "VOLVER A AJUSTES", "↩", () -> showSettings(2));
+        rows[5] = addSettingRow(list, "PERSONALIZAR ACCESOS", "▦", () -> showShortcutSettings(0));
+        rows[6] = addSettingRow(list, "VOLVER A AJUSTES", "↩", () -> showSettings(2));
+
+        scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         contentArea.addView(page, new FrameLayout.LayoutParams(-1, -1));
         if (focusIndex >= 0 && focusIndex < rows.length) focusContentView(rows[focusIndex]);
     }
@@ -796,64 +1182,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private List<ApplicationInfo> findFlowApplications() {
-        PackageManager pm = getPackageManager();
-        int flags = Build.VERSION.SDK_INT >= 24 ? PackageManager.MATCH_DISABLED_COMPONENTS : 0;
-        List<ApplicationInfo> installed = pm.getInstalledApplications(flags);
-        List<ApplicationInfo> matches = new ArrayList<>();
-        for (ApplicationInfo app : installed) {
-            if (getPackageName().equals(app.packageName)) continue;
-            String label;
-            try { label = pm.getApplicationLabel(app).toString(); }
-            catch (Exception e) { label = ""; }
-            String searchable = (label + " " + app.packageName).toLowerCase(Locale.ROOT);
-            if (searchable.contains("flow")) matches.add(app);
-        }
-        Collections.sort(matches, (a, b) -> pm.getApplicationLabel(a).toString()
-                .compareToIgnoreCase(pm.getApplicationLabel(b).toString()));
-        return matches;
-    }
-
-    /**
-     * Opens Button Mapper so the user can choose a spare physical remote key
-     * and assign a single press to launch PHILIPS RETRO OS.
-     */
-    private void openButtonMapper() {
-        Intent launch = getPackageManager().getLaunchIntentForPackage("flar2.homebutton");
-        if (launch != null) {
-            try {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(launch);
-            } catch (Exception e) {
-                Toast.makeText(this, "No se pudo abrir Button Mapper: " + e.getMessage(),
-                        Toast.LENGTH_LONG).show();
-            }
-            return;
-        }
-
-        new AlertDialog.Builder(this)
-                .setTitle("BUTTON MAPPER NO ESTÁ INSTALADO")
-                .setMessage("Instalá Button Mapper para asignar un botón del control remoto a PHILIPS RETRO OS. Después volvé aquí y tocá CONFIGURAR BUTTON MAPPER.")
-                .setPositiveButton("ABRIR GOOGLE PLAY", (dialog, which) -> openButtonMapperStore())
-                .setNegativeButton("CERRAR", null)
-                .show();
-    }
-
-    private void openButtonMapperStore() {
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("market://details?id=flar2.homebutton")));
-        } catch (Exception e) {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://play.google.com/store/apps/details?id=flar2.homebutton")));
-            } catch (Exception ignored) {
-                Toast.makeText(this, "No se pudo abrir Google Play.", Toast.LENGTH_LONG).show();
-            }
-        }
-    }
-
-    private void openHomeSettings() {
+    private void openHomeSettings() {    private void openHomeSettings() {
         Intent homeSettings = new Intent("android.settings.HOME_SETTINGS");
         try {
             homeVerificationPending = true;
@@ -1408,7 +1737,9 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if ("AJUSTES_AVANZADOS".equals(currentPage)) {
+        if ("PERSONALIZAR_ACCESOS".equals(currentPage)) {
+            showAdvancedSettings(5);
+        } else if ("AJUSTES_AVANZADOS".equals(currentPage)) {
             showSettings(2);
         } else if (!"INICIO".equals(currentPage)) {
             showPage("INICIO");

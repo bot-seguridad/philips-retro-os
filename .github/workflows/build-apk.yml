@@ -102,16 +102,14 @@ jobs:
           # Update the manifest only after the APK release exists.
           git fetch origin main
           git checkout -B ota-manifest origin/main
-          MAIN_VERSION=$(sed -n "s/.*versionName '\\([^']*\\)'.*/\\1/p" app/build.gradle | head -n 1)
+          MAIN_VERSION=$(grep -m1 "versionName '" app/build.gradle | cut -d"'" -f2)
           if [ "$MAIN_VERSION" != "$VERSION" ]; then
             echo "Main already points to version $MAIN_VERSION; skipping stale manifest update for $VERSION."
             exit 0
           fi
 
           mkdir -p updates
-          jq -n --arg version "$VERSION" --arg apk_url "$APK_URL" \\
-            --arg release_notes "Nueva versión estable de PHILIPS RETRO OS." \\
-            '{version: $version, apk_url: $apk_url, release_notes: $release_notes}' > updates/latest.json
+          jq -n --arg version "$VERSION" --arg apk_url "$APK_URL" --arg release_notes "Nueva versión estable de PHILIPS RETRO OS." '{version: $version, apk_url: $apk_url, release_notes: $release_notes}' > updates/latest.json
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

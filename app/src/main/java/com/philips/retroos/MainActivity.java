@@ -539,7 +539,7 @@ public class MainActivity extends Activity {
         // Preview builds use a different applicationId and temporary CI signature.
         // Keep OTA disabled until the first permanently signed stable installation.
         if (getPackageName().endsWith(".debug")) {
-            updateMessage = "ESTA ES UNA VERSIÓN DE PRUEBA.\\n\\nPara activar las actualizaciones automáticas primero instalaremos la versión estable firmada. Después, las nuevas versiones aparecerán aquí y podrás instalarlas desde este menú.";
+            updateMessage = "ESTA ES UNA VERSIÓN DE PRUEBA.\n\nPara activar las actualizaciones automáticas primero instalaremos la versión estable firmada. Después, las nuevas versiones aparecerán aquí y podrás instalarlas desde este menú.";
             if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
             return;
         }
@@ -570,7 +570,7 @@ public class MainActivity extends Activity {
                         availableVersion = null;
                         availableApkUrl = null;
                         setUpdateBadge(false);
-                        updateMessage = "Todavía no hay una versión estable publicada.\\n\\nCuando publiquemos una versión, aparecerá aquí para instalarla.";
+                        updateMessage = "Todavía no hay una versión estable publicada.\n\nCuando publiquemos una versión, aparecerá aquí para instalarla.";
                         if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
                     });
                     return;
@@ -615,10 +615,10 @@ public class MainActivity extends Activity {
                     releaseNotes = finalNotes;
                     boolean newer = isNewerVersion(finalTag, BuildConfig.VERSION_NAME);
                     setUpdateBadge(newer);
-                    if (newer) updateMessage = "¡HAY UNA NUEVA VERSIÓN!\\n\\nPHILIPS RETRO OS " + finalTag +
-                            "\\n\\n" + (finalNotes.isEmpty() ? "Mejoras y novedades disponibles." : trimNotes(finalNotes)) +
-                            "\\n\\nSeleccioná INSTALAR para descargarla.";
-                    else updateMessage = "Tu PHILIPS RETRO OS está actualizado.\\n\\nÚltima versión estable: " + finalTag;
+                    if (newer) updateMessage = "¡HAY UNA NUEVA VERSIÓN!\n\nPHILIPS RETRO OS " + finalTag +
+                            "\n\n" + (finalNotes.isEmpty() ? "Mejoras y novedades disponibles." : trimNotes(finalNotes)) +
+                            "\n\nSeleccioná INSTALAR para descargarla.";
+                    else updateMessage = "Tu PHILIPS RETRO OS está actualizado.\n\nÚltima versión estable: " + finalTag;
                     if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
                     if (userInitiated) Toast.makeText(this, newer ? "Hay una actualización disponible." : "No hay actualizaciones nuevas.", Toast.LENGTH_LONG).show();
                 });
@@ -628,8 +628,8 @@ public class MainActivity extends Activity {
                 getPrefs().edit().putLong("last_update_check", System.currentTimeMillis()).apply();
                 runOnUiThread(() -> {
                     checkingUpdate = false;
-                    updateMessage = "No se pudo comprobar la actualización.\\n\\n" + message +
-                            "\\n\\nEsto no significa que no haya una versión nueva.";
+                    updateMessage = "No se pudo comprobar la actualización.\n\n" + message +
+                            "\n\nEsto no significa que no haya una versión nueva.";
                     if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
                     if (userInitiated) Toast.makeText(this, "No se pudo conectar con el servidor de actualizaciones.", Toast.LENGTH_LONG).show();
                 });

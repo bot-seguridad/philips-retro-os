@@ -719,17 +719,23 @@ public class MainActivity extends Activity {
             PackageInstaller installer = getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             int sessionId = installer.createSession(params);
-            try (PackageInstaller.Session session = installer.openSession(sessionId);
-                 InputStream in = new FileInputStream(apk);
-                 OutputStream out = session.openWrite("philips-retro-update", 0, apk.length())) {
-                byte[] buffer = new byte[8192];
-                int count;
-                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
-                session.fsync(out);
+
+            // Android requires every stream written to the session to be closed
+            // before commit(). Otherwise commit() fails with "Files still open".
+            try (PackageInstaller.Session session = installer.openSession(sessionId)) {
+                try (InputStream in = new FileInputStream(apk);
+                     OutputStream out = session.openWrite("philips-retro-update", 0, apk.length())) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                    session.fsync(out);
+                }
+
                 int flags = PendingIntent.FLAG_UPDATE_CURRENT;
                 if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
                 PendingIntent status = PendingIntent.getBroadcast(this, sessionId,
                         new Intent(this, InstallStatusReceiver.class), flags);
+                // The APK output stream is now closed; it is safe to commit.
                 session.commit(status.getIntentSender());
             }
         } catch (Exception e) {

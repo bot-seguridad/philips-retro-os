@@ -109,7 +109,7 @@ jobs:
           fi
 
           mkdir -p updates
-          jq -n --arg version "$VERSION" --arg apk_url "$APK_URL" --arg release_notes "Comprobación automática cada 5 minutos, configurable desde Ajustes avanzados; aviso de nueva versión en primer plano con instalación desde el televisor; opción para activar o desactivar las actualizaciones automáticas; iconografía clásica sin emojis en el nombre de usuario." '{version: $version, apk_url: $apk_url, release_notes: $release_notes}' > updates/latest.json
+          jq -n --arg version "$VERSION" --arg apk_url "$APK_URL" --arg release_notes "Detección rápida de actualizaciones cada 2 segundos, con validación condicional y espera automática ante límites del servidor; navegación DPAD izquierda/derecha entre menú y panel; el cursor conserva su posición al cambiar ajustes." '{version: $version, apk_url: $apk_url, release_notes: $release_notes}' > updates/latest.json
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

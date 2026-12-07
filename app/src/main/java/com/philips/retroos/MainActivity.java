@@ -24,6 +24,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -68,14 +69,15 @@ public class MainActivity extends Activity {
     private static final int PAGE_BG = 0xF0E9E5D8;
     private static final String PREFS = "philips_retro_prefs";
     private static final String UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/bot-seguridad/philips-retro-os/main/updates/latest.json";
-    private static final int DEFAULT_UPDATE_INTERVAL_MINUTES = 5;
-    private static final int[] UPDATE_INTERVAL_OPTIONS = {5, 10, 15, 30};
+    private static final int DEFAULT_UPDATE_INTERVAL_SECONDS = 2;
+    private static final int[] UPDATE_INTERVAL_OPTIONS_SECONDS = {2, 5, 10, 30};
     private static final int HOME_ROLE_REQUEST = 740;
     private final Handler handler = new Handler();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final List<MenuItemView> menuItems = new ArrayList<>();
     private FrameLayout root;
     private FrameLayout contentArea;
+    private View lastContentFocus;
     private TextView clock;
     private TextView updateStatusView;
     private String currentPage = "INICIO";
@@ -97,6 +99,11 @@ public class MainActivity extends Activity {
     private final Runnable updateCheckTick = new Runnable() {
         @Override public void run() {
             if (!isFinishing() && automaticUpdatesEnabled()) {
+                long retryDelay = getUpdateRetryDelayMs();
+                if (retryDelay > 0L) {
+                    handler.postDelayed(this, retryDelay);
+                    return;
+                }
                 checkForUpdates(false);
                 handler.postDelayed(this, getUpdateIntervalMs());
             }
@@ -120,9 +127,14 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(DEEP);
         showImmersive();
         buildShell();
+        loadCachedUpdateManifest();
         showPage("INICIO");
         if (!menuItems.isEmpty()) menuItems.get(0).requestFocus();
-        if (automaticUpdatesEnabled()) checkForUpdates(false);
+        if (automaticUpdatesEnabled()) {
+            long retryDelay = getUpdateRetryDelayMs();
+            if (retryDelay > 0L) handler.postDelayed(updateCheckTick, retryDelay);
+            else checkForUpdates(false);
+        }
     }
 
     @Override protected void onResume() {
@@ -132,12 +144,17 @@ public class MainActivity extends Activity {
         handler.post(clockTick);
         handler.removeCallbacks(updateCheckTick);
         if (automaticUpdatesEnabled()) {
-            long interval = getUpdateIntervalMs();
-            long last = getPrefs().getLong("last_update_check", 0L);
-            long elapsed = last == 0L ? interval : Math.max(0L, System.currentTimeMillis() - last);
-            if (last == 0L || elapsed >= interval) checkForUpdates(false);
-            long remaining = last == 0L || elapsed >= interval ? interval : interval - elapsed;
-            handler.postDelayed(updateCheckTick, Math.max(1000L, remaining));
+            long retryDelay = getUpdateRetryDelayMs();
+            if (retryDelay > 0L) {
+                handler.postDelayed(updateCheckTick, retryDelay);
+            } else {
+                long interval = getUpdateIntervalMs();
+                long last = getPrefs().getLong("last_update_check", 0L);
+                long elapsed = last == 0L ? interval : Math.max(0L, System.currentTimeMillis() - last);
+                if (last == 0L || elapsed >= interval) checkForUpdates(false);
+                long remaining = last == 0L || elapsed >= interval ? interval : interval - elapsed;
+                handler.postDelayed(updateCheckTick, Math.max(1000L, remaining));
+            }
         }
         if (availableApkUrl != null && isNewerVersion(availableVersion, BuildConfig.VERSION_NAME)) {
             handler.postDelayed(this::showMandatoryUpdateDialog, 350L);
@@ -306,6 +323,7 @@ public class MainActivity extends Activity {
     }
 
     private void showPage(String page) {
+        if (!page.equals(currentPage)) lastContentFocus = null;
         currentPage = page;
         contentArea.removeAllViews();
         if ("INICIO".equals(page)) {
@@ -321,12 +339,73 @@ public class MainActivity extends Activity {
         } else if ("APLICACIONES".equals(page) || "MULTIMEDIA".equals(page) || "FAVORITOS".equals(page)) {
             showApps(page);
         } else if ("AJUSTES".equals(page)) {
-            showSettings();
+            showSettings(-1);
         } else if ("AJUSTES_AVANZADOS".equals(page)) {
-            showAdvancedSettings();
+            showAdvancedSettings(0);
         } else if ("ACTUALIZAR".equals(page)) {
             showUpdateInfo();
         }
+    }
+
+    private boolean isMenuItemFocused(View focused) {
+        for (MenuItemView item : menuItems) if (focused == item) return true;
+        return false;
+    }
+
+    private boolean isContentFocus(View focused) {
+        return focused != null && contentArea != null &&
+                contentArea.getFocusables(View.FOCUS_FORWARD).contains(focused);
+    }
+
+    private View firstFocusableContent() {
+        if (contentArea == null) return null;
+        for (View candidate : contentArea.getFocusables(View.FOCUS_FORWARD)) {
+            if (candidate.isShown() && candidate.isEnabled() && candidate.isFocusable()) return candidate;
+        }
+        return null;
+    }
+
+    private int menuIndexForCurrentPage() {
+        if ("APLICACIONES".equals(currentPage)) return 1;
+        if ("MULTIMEDIA".equals(currentPage)) return 4;
+        if ("FAVORITOS".equals(currentPage)) return 5;
+        if ("AJUSTES".equals(currentPage) || "AJUSTES_AVANZADOS".equals(currentPage)) return 6;
+        if ("ACTUALIZAR".equals(currentPage)) return 7;
+        return 0;
+    }
+
+    private void focusContentView(View target) {
+        if (target == null) return;
+        contentArea.post(() -> {
+            if (target.getParent() != null && target.isShown() && target.isFocusable()) {
+                lastContentFocus = target;
+                target.requestFocus();
+            }
+        });
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            View focused = getCurrentFocus();
+            if (focused != null && !(focused instanceof EditText)) {
+                if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT && isMenuItemFocused(focused)) {
+                    View target = isContentFocus(lastContentFocus) ? lastContentFocus : firstFocusableContent();
+                    if (target != null) {
+                        target.requestFocus();
+                        lastContentFocus = target;
+                        return true;
+                    }
+                } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT && isContentFocus(focused)) {
+                    lastContentFocus = focused;
+                    int menuIndex = menuIndexForCurrentPage();
+                    if (menuIndex >= 0 && menuIndex < menuItems.size()) {
+                        menuItems.get(menuIndex).requestFocus();
+                        return true;
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     private List<ResolveInfo> installedApps() {
@@ -460,7 +539,10 @@ public class MainActivity extends Activity {
         showPage("APLICACIONES");
     }
 
-    private void showSettings() {
+    private void showSettings(int focusIndex) {
+        currentPage = "AJUSTES";
+        contentArea.removeAllViews();
+        lastContentFocus = null;
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(10), dp(8), dp(10), dp(8));
@@ -471,27 +553,59 @@ public class MainActivity extends Activity {
         title.setBackground(shape(HEADER, BORDER, 1, 1));
         page.addView(title, new LinearLayout.LayoutParams(-1, dp(34)));
 
-        addSettingRow(page, "USAR PHILIPS RETRO COMO INICIO (HOME)", "⌂", this::requestHomeLauncher);
-        addSettingRow(page, "ABRIR AJUSTES DE ANDROID", "⚙", () -> {
+        View[] rows = new View[4];
+        rows[0] = addSettingRow(page, "USAR PHILIPS RETRO COMO INICIO (HOME)", "⌂", this::requestHomeLauncher);
+        rows[1] = addSettingRow(page, "ABRIR AJUSTES DE ANDROID", "⚙", () -> {
             try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
             catch (Exception e) { Toast.makeText(this, "Ajustes no disponibles", Toast.LENGTH_SHORT).show(); }
         });
-        addSettingRow(page, "AJUSTES AVANZADOS", "▤", () -> showPage("AJUSTES_AVANZADOS"));
-        addSettingRow(page, "ACERCA DE PHILIPS RETRO OS  " + BuildConfig.VERSION_NAME, "ⓘ", () ->
+        rows[2] = addSettingRow(page, "AJUSTES AVANZADOS", "▤", () -> showAdvancedSettings(0));
+        rows[3] = addSettingRow(page, "ACERCA DE PHILIPS RETRO OS  " + BuildConfig.VERSION_NAME, "ⓘ", () ->
                 new AlertDialog.Builder(this).setTitle("PHILIPS RETRO OS")
                         .setMessage("Versión " + BuildConfig.VERSION_NAME + "\nDiseñado para pantallas CRT 4:3.\n\nProyecto comunitario independiente; no es un producto oficial de Philips.")
                         .setPositiveButton("ACEPTAR", null).show());
         contentArea.addView(page, new FrameLayout.LayoutParams(-1, -1));
+        if (focusIndex >= 0 && focusIndex < rows.length) focusContentView(rows[focusIndex]);
     }
 
-    private int getUpdateIntervalMinutes() {
-        int saved = getPrefs().getInt("update_interval_minutes", DEFAULT_UPDATE_INTERVAL_MINUTES);
-        for (int option : UPDATE_INTERVAL_OPTIONS) if (option == saved) return saved;
-        return DEFAULT_UPDATE_INTERVAL_MINUTES;
+    private int getUpdateIntervalSeconds() {
+        int saved = getPrefs().getInt("update_interval_seconds", DEFAULT_UPDATE_INTERVAL_SECONDS);
+        for (int option : UPDATE_INTERVAL_OPTIONS_SECONDS) if (option == saved) return saved;
+        return DEFAULT_UPDATE_INTERVAL_SECONDS;
     }
 
     private long getUpdateIntervalMs() {
-        return getUpdateIntervalMinutes() * 60L * 1000L;
+        return getUpdateIntervalSeconds() * 1000L;
+    }
+
+    private long getUpdateRetryDelayMs() {
+        long retryUntil = getPrefs().getLong("update_retry_until", 0L);
+        return Math.max(0L, retryUntil - System.currentTimeMillis());
+    }
+
+    private void recordUpdateFailure(String message) {
+        long previous = getPrefs().getLong("update_retry_delay_ms", 0L);
+        long delay;
+        if (message.contains("HTTP 403") || message.contains("HTTP 429")) {
+            delay = 60_000L;
+        } else {
+            delay = previous <= 0L ? 15_000L : Math.min(previous * 2L, 300_000L);
+        }
+        long now = System.currentTimeMillis();
+        getPrefs().edit().putLong("update_retry_delay_ms", delay)
+                .putLong("update_retry_until", now + delay).apply();
+    }
+
+    private void clearUpdateRetry() {
+        getPrefs().edit().remove("update_retry_delay_ms").remove("update_retry_until").apply();
+    }
+
+    private void loadCachedUpdateManifest() {
+        SharedPreferences prefs = getPrefs();
+        availableVersion = prefs.getString("available_version", null);
+        availableApkUrl = prefs.getString("available_apk_url", null);
+        releaseNotes = prefs.getString("available_release_notes", "");
+        setUpdateBadge(isNewerVersion(availableVersion, BuildConfig.VERSION_NAME));
     }
 
     private boolean automaticUpdatesEnabled() {
@@ -506,26 +620,29 @@ public class MainActivity extends Activity {
             checkForUpdates(false);
             handler.postDelayed(updateCheckTick, getUpdateIntervalMs());
         }
-        showAdvancedSettings();
+        showAdvancedSettings(1);
     }
 
     private void cycleUpdateInterval() {
-        int current = getUpdateIntervalMinutes();
-        int next = DEFAULT_UPDATE_INTERVAL_MINUTES;
-        for (int i = 0; i < UPDATE_INTERVAL_OPTIONS.length; i++) {
-            if (UPDATE_INTERVAL_OPTIONS[i] == current) {
-                next = UPDATE_INTERVAL_OPTIONS[(i + 1) % UPDATE_INTERVAL_OPTIONS.length];
+        int current = getUpdateIntervalSeconds();
+        int next = DEFAULT_UPDATE_INTERVAL_SECONDS;
+        for (int i = 0; i < UPDATE_INTERVAL_OPTIONS_SECONDS.length; i++) {
+            if (UPDATE_INTERVAL_OPTIONS_SECONDS[i] == current) {
+                next = UPDATE_INTERVAL_OPTIONS_SECONDS[(i + 1) % UPDATE_INTERVAL_OPTIONS_SECONDS.length];
                 break;
             }
         }
-        getPrefs().edit().putInt("update_interval_minutes", next).apply();
+        getPrefs().edit().putInt("update_interval_seconds", next).apply();
         handler.removeCallbacks(updateCheckTick);
         if (automaticUpdatesEnabled()) handler.postDelayed(updateCheckTick, getUpdateIntervalMs());
-        Toast.makeText(this, "Búsqueda automática cada " + next + " minutos", Toast.LENGTH_SHORT).show();
-        showAdvancedSettings();
+        Toast.makeText(this, "Búsqueda automática cada " + next + " segundos", Toast.LENGTH_SHORT).show();
+        showAdvancedSettings(2);
     }
 
-    private void showAdvancedSettings() {
+    private void showAdvancedSettings(int focusIndex) {
+        currentPage = "AJUSTES_AVANZADOS";
+        contentArea.removeAllViews();
+        lastContentFocus = null;
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(10), dp(8), dp(10), dp(8));
@@ -538,26 +655,28 @@ public class MainActivity extends Activity {
 
         String userName = getPrefs().getString("user_name", "").trim();
         String userLabel = userName.isEmpty() ? "NO CONFIGURADO" : userName.toUpperCase(new Locale("es", "AR"));
-        addSettingRow(page, "NOMBRE DE USUARIO: " + userLabel, "ID", this::editUserName);
-        addSettingRow(page, "ACTUALIZACIONES AUTOMÁTICAS: " +
+        View[] rows = new View[6];
+        rows[0] = addSettingRow(page, "NOMBRE DE USUARIO: " + userLabel, "ID", this::editUserName);
+        rows[1] = addSettingRow(page, "ACTUALIZACIONES AUTOMÁTICAS: " +
                 (automaticUpdatesEnabled() ? "ACTIVADAS" : "DESACTIVADAS"), "↻", this::toggleAutomaticUpdates);
-        addSettingRow(page, "FRECUENCIA: CADA " + getUpdateIntervalMinutes() + " MINUTOS", "5", this::cycleUpdateInterval);
+        rows[2] = addSettingRow(page, "FRECUENCIA: CADA " + getUpdateIntervalSeconds() + " SEGUNDOS", "2", this::cycleUpdateInterval);
 
-        addSettingRow(page, "EFECTO CRT: " + (getPrefs().getBoolean("crt", false) ? "ACTIVADO" : "DESACTIVADO"),
+        rows[3] = addSettingRow(page, "EFECTO CRT: " + (getPrefs().getBoolean("crt", false) ? "ACTIVADO" : "DESACTIVADO"),
                 "▤", () -> {
                     boolean next = !getPrefs().getBoolean("crt", false);
                     getPrefs().edit().putBoolean("crt", next).apply();
                     Toast.makeText(this, "Efecto CRT " + (next ? "activado" : "desactivado"), Toast.LENGTH_SHORT).show();
-                    showAdvancedSettings();
+                    showAdvancedSettings(3);
                 });
-        addSettingRow(page, "SONIDOS RETRO: " + (getPrefs().getBoolean("sounds", true) ? "ACTIVADOS" : "DESACTIVADOS"),
+        rows[4] = addSettingRow(page, "SONIDOS RETRO: " + (getPrefs().getBoolean("sounds", true) ? "ACTIVADOS" : "DESACTIVADOS"),
                 "♫", () -> {
                     boolean next = !getPrefs().getBoolean("sounds", true);
                     getPrefs().edit().putBoolean("sounds", next).apply();
-                    showAdvancedSettings();
+                    showAdvancedSettings(4);
                 });
-        addSettingRow(page, "VOLVER A AJUSTES", "↩", () -> showPage("AJUSTES"));
+        rows[5] = addSettingRow(page, "VOLVER A AJUSTES", "↩", () -> showSettings(2));
         contentArea.addView(page, new FrameLayout.LayoutParams(-1, -1));
+        if (focusIndex >= 0 && focusIndex < rows.length) focusContentView(rows[focusIndex]);
     }
 
     private void editUserName() {
@@ -580,12 +699,12 @@ public class MainActivity extends Activity {
                     if (value.length() > 24) value = value.substring(0, 24).trim();
                     getPrefs().edit().putString("user_name", value).apply();
                     Toast.makeText(this, value.isEmpty() ? "Nombre eliminado" : "Nombre guardado", Toast.LENGTH_SHORT).show();
-                    showAdvancedSettings();
+                    showAdvancedSettings(0);
                 })
                 .setNeutralButton("BORRAR NOMBRE", (dialog, which) -> {
                     getPrefs().edit().remove("user_name").apply();
                     Toast.makeText(this, "Nombre eliminado", Toast.LENGTH_SHORT).show();
-                    showAdvancedSettings();
+                    showAdvancedSettings(0);
                 })
                 .setNegativeButton("CANCELAR", null)
                 .show();
@@ -678,18 +797,39 @@ public class MainActivity extends Activity {
             try {
                 // Read a tiny public JSON file instead of GitHub's REST API.
                 // This avoids the unauthenticated API rate limit that can return HTTP 403.
-                URL url = new URL(UPDATE_MANIFEST_URL + "?t=" + System.currentTimeMillis());
+                URL url = new URL(UPDATE_MANIFEST_URL);
                 connection = (HttpURLConnection) url.openConnection();
                 connection.setRequestMethod("GET");
                 connection.setConnectTimeout(12000);
                 connection.setReadTimeout(12000);
                 connection.setUseCaches(false);
                 connection.setRequestProperty("Accept", "application/json");
-                connection.setRequestProperty("Cache-Control", "no-cache, no-store");
+                connection.setRequestProperty("Cache-Control", "no-cache");
                 connection.setRequestProperty("User-Agent", "PHILIPS-RETRO-OS");
+                String savedEtag = getPrefs().getString("update_manifest_etag", "");
+                String savedLastModified = getPrefs().getString("update_manifest_last_modified", "");
+                if (!savedEtag.isEmpty()) connection.setRequestProperty("If-None-Match", savedEtag);
+                if (!savedLastModified.isEmpty()) connection.setRequestProperty("If-Modified-Since", savedLastModified);
                 int code = connection.getResponseCode();
-                if (code == 404) {
+                if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
                     getPrefs().edit().putLong("last_update_check", System.currentTimeMillis()).apply();
+                    clearUpdateRetry();
+                    runOnUiThread(() -> {
+                        checkingUpdate = false;
+                        boolean newer = isNewerVersion(availableVersion, BuildConfig.VERSION_NAME);
+                        setUpdateBadge(newer);
+                        if (newer) showMandatoryUpdateDialog();
+                        if (userInitiated) Toast.makeText(this,
+                                newer ? "Hay una actualización disponible." : "No hay actualizaciones nuevas.",
+                                Toast.LENGTH_LONG).show();
+                    });
+                    return;
+                }
+                if (code == 404) {
+                    getPrefs().edit().putLong("last_update_check", System.currentTimeMillis())
+                            .remove("available_version").remove("available_apk_url").remove("available_release_notes")
+                            .remove("update_manifest_etag").remove("update_manifest_last_modified").apply();
+                    clearUpdateRetry();
                     runOnUiThread(() -> {
                         checkingUpdate = false;
                         availableVersion = null;
@@ -732,7 +872,17 @@ public class MainActivity extends Activity {
                 final String finalTag = tag.replaceFirst("^[vV]", "");
                 final String finalUrl = apkUrl;
                 final String finalNotes = notes;
-                getPrefs().edit().putLong("last_update_check", System.currentTimeMillis()).apply();
+                SharedPreferences.Editor manifestCache = getPrefs().edit()
+                        .putLong("last_update_check", System.currentTimeMillis())
+                        .putString("available_version", finalTag)
+                        .putString("available_apk_url", finalUrl)
+                        .putString("available_release_notes", finalNotes);
+                String responseEtag = connection.getHeaderField("ETag");
+                String responseLastModified = connection.getHeaderField("Last-Modified");
+                if (responseEtag != null && !responseEtag.isEmpty()) manifestCache.putString("update_manifest_etag", responseEtag);
+                if (responseLastModified != null && !responseLastModified.isEmpty()) manifestCache.putString("update_manifest_last_modified", responseLastModified);
+                manifestCache.apply();
+                clearUpdateRetry();
                 runOnUiThread(() -> {
                     checkingUpdate = false;
                     availableVersion = finalTag;
@@ -752,6 +902,7 @@ public class MainActivity extends Activity {
                 final String message = e.getMessage() == null ? "Error de conexión" : e.getMessage();
                 // Avoid retrying on every Activity resume after a temporary server error.
                 getPrefs().edit().putLong("last_update_check", System.currentTimeMillis()).apply();
+                recordUpdateFailure(message);
                 runOnUiThread(() -> {
                     checkingUpdate = false;
                     updateMessage = "No se pudo comprobar la actualización.\n\n" + message +
@@ -931,7 +1082,7 @@ public class MainActivity extends Activity {
         return getSharedPreferences(PREFS, MODE_PRIVATE);
     }
 
-    private void addSettingRow(LinearLayout parent, String title, String glyph, Runnable action) {
+    private View addSettingRow(LinearLayout parent, String title, String glyph, Runnable action) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(8), dp(5), dp(8), dp(5));
@@ -952,11 +1103,12 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(54));
         lp.setMargins(0, dp(6), 0, dp(2));
         parent.addView(row, lp);
+        return row;
     }
 
     @Override public void onBackPressed() {
         if ("AJUSTES_AVANZADOS".equals(currentPage)) {
-            showPage("AJUSTES");
+            showSettings(2);
         } else if (!"INICIO".equals(currentPage)) {
             showPage("INICIO");
             if (!menuItems.isEmpty()) menuItems.get(0).requestFocus();

@@ -579,7 +579,7 @@ public class MainActivity extends Activity {
         rows[0] = addSettingRow(page,
                 isDefaultHomeApp() ? "PHILIPS RETRO: INICIO PREDETERMINADO" : "USAR PHILIPS RETRO COMO INICIO (HOME)",
                 "⌂", this::requestHomeLauncher);
-        rows[1] = addSettingRow(page, "DIAGNÓSTICO Y REPARAR HOME / FLOW", "⌕", this::showHomeDiagnostics);
+        rows[1] = addSettingRow(page, "ADMINISTRAR FLOW", "F", this::openFlowApplicationInfo);
         rows[2] = addSettingRow(page, "ABRIR AJUSTES DE ANDROID", "⚙", () -> {
             try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
             catch (Exception e) { Toast.makeText(this, "Ajustes no disponibles", Toast.LENGTH_SHORT).show(); }
@@ -779,6 +779,94 @@ public class MainActivity extends Activity {
         Collections.sort(matches, (a, b) -> pm.getApplicationLabel(a).toString()
                 .compareToIgnoreCase(pm.getApplicationLabel(b).toString()));
         return matches;
+    }
+
+    /**
+     * Opens Android's native App Info page for the main Flow app.
+     * Prefer the exact visible app label "Flow" so we never accidentally
+     * open a similarly named system helper such as "Flow Protection Check".
+     */
+    private void openFlowApplicationInfo() {
+        List<ApplicationInfo> matches = findFlowApplications();
+        PackageManager pm = getPackageManager();
+        ApplicationInfo target = null;
+
+        // The exact app label is the safest match on the user's Flow TV Stick.
+        for (ApplicationInfo app : matches) {
+            String label;
+            try { label = pm.getApplicationLabel(app).toString().trim(); }
+            catch (Exception e) { label = ""; }
+            if ("flow".equalsIgnoreCase(label)) {
+                target = app;
+                break;
+            }
+        }
+
+        // If the label differs on another device, accept one unambiguous
+        // non-helper candidate. Never guess between system/helper packages.
+        if (target == null) {
+            List<ApplicationInfo> candidates = new ArrayList<>();
+            for (ApplicationInfo app : matches) {
+                String label;
+                try { label = pm.getApplicationLabel(app).toString().toLowerCase(Locale.ROOT); }
+                catch (Exception e) { label = ""; }
+                String packageName = app.packageName == null ? "" : app.packageName.toLowerCase(Locale.ROOT);
+                String searchable = label + " " + packageName;
+                boolean helper = searchable.contains("protection")
+                        || searchable.contains("check")
+                        || searchable.contains("policy")
+                        || searchable.contains("politica")
+                        || searchable.contains("política")
+                        || searchable.contains("media")
+                        || searchable.contains("medios");
+                if (!helper) candidates.add(app);
+            }
+            if (candidates.size() == 1) target = candidates.get(0);
+        }
+
+        if (target != null) {
+            openFlowPackageInfo(target.packageName);
+            return;
+        }
+
+        if (matches.isEmpty()) {
+            Toast.makeText(this,
+                    "No se encontró la aplicación Flow. No se abrió ninguna aplicación del sistema.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        // Ambiguous fallback: show names and package IDs so the user can
+        // deliberately choose, rather than opening a protection/helper app.
+        String[] labels = new String[matches.size()];
+        for (int i = 0; i < matches.size(); i++) {
+            ApplicationInfo app = matches.get(i);
+            labels[i] = pm.getApplicationLabel(app).toString() + "  (" + app.packageName + ")";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("ELEGIR APLICACIÓN FLOW")
+                .setMessage("No pude identificar la aplicación principal con seguridad. Elegí Flow por su nombre; no selecciones servicios de protección.")
+                .setItems(labels, (dialog, which) -> openFlowPackageInfo(matches.get(which).packageName))
+                .setNegativeButton("CANCELAR", null)
+                .show();
+    }
+
+    private void openFlowPackageInfo(String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            Toast.makeText(this, "No se pudo identificar el paquete de Flow.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + packageName));
+            // Do not set homeVerificationPending here: returning from App Info
+            // should simply return to PHILIPS RETRO OS without an extra dialog.
+            startActivity(details);
+        } catch (Exception e) {
+            Toast.makeText(this,
+                    "Android no permitió abrir la información de Flow: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private void openHomeSettings() {

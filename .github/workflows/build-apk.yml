@@ -109,7 +109,7 @@ jobs:
           fi
 
           mkdir -p updates
-          jq -n --arg version "$VERSION" --arg apk_url "$APK_URL" --arg release_notes "Diagnóstico HOME/Flow: identifica el launcher predeterminado y aplicaciones Flow instaladas, abre su información para revisar si Android permite deshabilitarlas, vuelve a verificar el inicio al regresar de Ajustes y permite probar la resolución HOME. No intenta eludir las restricciones del firmware." '{version: $version, apk_url: $apk_url, release_notes: $release_notes}' > updates/latest.json
+          jq -n --arg version "$VERSION" --arg apk_url "$APK_URL" --arg release_notes "Añade ADMINISTRAR FLOW en Ajustes: abre directamente la información Android de la aplicación Flow principal para revisar si el fabricante permite deshabilitarla. Si hay varias coincidencias y no se puede identificar la app principal con seguridad, permite elegirla. No deshabilita aplicaciones automáticamente ni elude restricciones del firmware." '{version: $version, apk_url: $apk_url, release_notes: $release_notes}' > updates/latest.json
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

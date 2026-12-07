@@ -1,5 +1,5 @@
 {
-  "version": "0.3.9",
-  "apk_url": "https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.3.9/app-release.apk",
-  "release_notes": "Interfaz optimizada para televisores CRT: reloj, bienvenida y textos más grandes y legibles; diagnóstico del launcher HOME, prueba del inicio Android y gestión mejorada de intents HOME."
+  "version": "0.4.0",
+  "apk_url": "https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.0/app-release.apk",
+  "release_notes": "Diagnóstico HOME/Flow: identifica el launcher predeterminado y aplicaciones Flow instaladas, abre su información para revisar si Android permite deshabilitarlas, vuelve a verificar el inicio al regresar de Ajustes y permite probar la resolución HOME. No intenta eludir las restricciones del firmware."
 }

@@ -786,7 +786,8 @@ public class MainActivity extends Activity {
         dialog.show();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(shape(PAPER, BORDER, 2, 1));
-            TextView title = dialog.findViewById(android.R.id.alertTitle);
+            int titleId = getResources().getIdentifier("alertTitle", "id", "android");
+            TextView title = titleId == 0 ? null : dialog.findViewById(titleId);
             if (title != null) {
                 title.setTextColor(INK);
                 title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);

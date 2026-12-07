@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   preview:
-    if: github.ref_type == 'branch' && (github.event_name != 'workflow_dispatch' || inputs.publish_stable != true)
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_stable != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +41,7 @@ jobs:
           retention-days: 30
 
   stable-release:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_stable == true)
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_stable == true)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

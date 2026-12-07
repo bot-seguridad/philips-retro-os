@@ -82,6 +82,13 @@ public class MainActivity extends Activity {
             0xFFDCD2EE, 0xFFF4E2A0, 0xFFCAE0C2, 0xFFF5D3AE
     };
 
+    private final Runnable updateCheckTick = new Runnable() {
+        @Override public void run() {
+            if (!isFinishing()) checkForUpdates(false);
+            handler.postDelayed(this, 6L * 60L * 60L * 1000L);
+        }
+    };
+
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
             if (clock != null) {
@@ -111,10 +118,13 @@ public class MainActivity extends Activity {
         handler.post(clockTick);
         long last = getPrefs().getLong("last_update_check", 0L);
         if (System.currentTimeMillis() - last > 6L * 60L * 60L * 1000L) checkForUpdates(false);
+        handler.removeCallbacks(updateCheckTick);
+        handler.postDelayed(updateCheckTick, 6L * 60L * 60L * 1000L);
     }
 
     @Override protected void onPause() {
         handler.removeCallbacks(clockTick);
+        handler.removeCallbacks(updateCheckTick);
         super.onPause();
     }
 

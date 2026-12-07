@@ -29,6 +29,12 @@ android {
 
     buildFeatures { buildConfig true }
 
+    // This app is sideloaded on Android TV, not distributed through Google Play.
+    // Keep targetSdk 28 for legacy TV compatibility; suppress only Play Store age lint.
+    lint {
+        disable 'ExpiredTargetSdkVersion'
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix '.debug'

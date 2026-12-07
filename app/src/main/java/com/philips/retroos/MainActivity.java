@@ -7,6 +7,7 @@ import android.app.role.RoleManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageInfo;
@@ -88,6 +89,8 @@ public class MainActivity extends Activity {
     private AlertDialog mandatoryUpdateDialog;
     private boolean checkingUpdate = false;
     private boolean downloadingUpdate = false;
+    // Set only when we return from Android's Home/App details settings.
+    private boolean homeVerificationPending = false;
 
     private final String[] menuLabels = {"Inicio", "Aplicaciones", "Flow TV", "YouTube", "Multimedia", "Favoritos", "Ajustes", "Actualizar"};
     private final String[] menuIcons = {"⌂", "▦", "▶", "▷", "♫", "★", "⚙", "↻"};
@@ -159,6 +162,12 @@ public class MainActivity extends Activity {
         }
         if (availableApkUrl != null && isNewerVersion(availableVersion, BuildConfig.VERSION_NAME)) {
             handler.postDelayed(this::showMandatoryUpdateDialog, 350L);
+        }
+        if (homeVerificationPending) {
+            homeVerificationPending = false;
+            handler.postDelayed(() -> {
+                if (!isFinishing()) showHomeVerificationResult();
+            }, 650L);
         }
     }
 
@@ -570,7 +579,7 @@ public class MainActivity extends Activity {
         rows[0] = addSettingRow(page,
                 isDefaultHomeApp() ? "PHILIPS RETRO: INICIO PREDETERMINADO" : "USAR PHILIPS RETRO COMO INICIO (HOME)",
                 "⌂", this::requestHomeLauncher);
-        rows[1] = addSettingRow(page, "PROBAR INICIO DE ANDROID", "▶", this::testAndroidHomeIntent);
+        rows[1] = addSettingRow(page, "DIAGNÓSTICO Y REPARAR HOME / FLOW", "⌕", this::showHomeDiagnostics);
         rows[2] = addSettingRow(page, "ABRIR AJUSTES DE ANDROID", "⚙", () -> {
             try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
             catch (Exception e) { Toast.makeText(this, "Ajustes no disponibles", Toast.LENGTH_SHORT).show(); }
@@ -729,9 +738,10 @@ public class MainActivity extends Activity {
     private boolean isDefaultHomeApp() {
         if (Build.VERSION.SDK_INT >= 29) {
             RoleManager roleManager = (RoleManager) getSystemService(ROLE_SERVICE);
-            return roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)
-                    && roleManager.isRoleHeld(RoleManager.ROLE_HOME);
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME))
+                return roleManager.isRoleHeld(RoleManager.ROLE_HOME);
         }
+        // Older TV firmware may not expose RoleManager; verify the resolved HOME target instead.
         return getPackageName().equals(getDefaultHomePackage());
     }
 
@@ -743,44 +753,190 @@ public class MainActivity extends Activity {
         return resolved == null || resolved.activityInfo == null ? "" : resolved.activityInfo.packageName;
     }
 
+    private String getApplicationLabelForPackage(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return "No identificado";
+        try {
+            ApplicationInfo info = getPackageManager().getApplicationInfo(packageName, 0);
+            return getPackageManager().getApplicationLabel(info).toString();
+        } catch (Exception e) {
+            return packageName;
+        }
+    }
+
+    private List<ApplicationInfo> findFlowApplications() {
+        PackageManager pm = getPackageManager();
+        int flags = Build.VERSION.SDK_INT >= 24 ? PackageManager.MATCH_DISABLED_COMPONENTS : 0;
+        List<ApplicationInfo> installed = pm.getInstalledApplications(flags);
+        List<ApplicationInfo> matches = new ArrayList<>();
+        for (ApplicationInfo app : installed) {
+            if (getPackageName().equals(app.packageName)) continue;
+            String label;
+            try { label = pm.getApplicationLabel(app).toString(); }
+            catch (Exception e) { label = ""; }
+            String searchable = (label + " " + app.packageName).toLowerCase(Locale.ROOT);
+            if (searchable.contains("flow")) matches.add(app);
+        }
+        Collections.sort(matches, (a, b) -> pm.getApplicationLabel(a).toString()
+                .compareToIgnoreCase(pm.getApplicationLabel(b).toString()));
+        return matches;
+    }
+
     private void openHomeSettings() {
         Intent homeSettings = new Intent("android.settings.HOME_SETTINGS");
         try {
-            if (homeSettings.resolveActivity(getPackageManager()) != null) startActivity(homeSettings);
-            else startActivity(new Intent(Settings.ACTION_SETTINGS));
+            homeVerificationPending = true;
+            if (homeSettings.resolveActivity(getPackageManager()) != null) {
+                startActivity(homeSettings);
+            } else {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            }
         } catch (Exception e) {
+            homeVerificationPending = false;
             Toast.makeText(this, "No se pudieron abrir los ajustes de inicio.", Toast.LENGTH_LONG).show();
         }
     }
 
+    private void openApplicationDetails(String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            Toast.makeText(this, "No se pudo identificar el paquete de la aplicación.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + packageName));
+            homeVerificationPending = true;
+            startActivity(details);
+        } catch (Exception e) {
+            homeVerificationPending = false;
+            Toast.makeText(this, "Android no permitió abrir la información de esa aplicación.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showFlowAppSettings() {
+        List<ApplicationInfo> matches = findFlowApplications();
+        PackageManager pm = getPackageManager();
+        if (matches.size() == 1) {
+            openApplicationDetails(matches.get(0).packageName);
+            return;
+        }
+        if (matches.size() > 1) {
+            String[] labels = new String[matches.size()];
+            for (int i = 0; i < matches.size(); i++) {
+                ApplicationInfo app = matches.get(i);
+                labels[i] = pm.getApplicationLabel(app).toString() + "  (" + app.packageName + ")";
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("APLICACIONES FLOW ENCONTRADAS")
+                    .setItems(labels, (dialog, which) -> openApplicationDetails(matches.get(which).packageName))
+                    .setNegativeButton("CANCELAR", null)
+                    .show();
+            return;
+        }
+
+        String currentHome = getDefaultHomePackage();
+        if (!currentHome.isEmpty() && !getPackageName().equals(currentHome)) {
+            String label = getApplicationLabelForPackage(currentHome);
+            new AlertDialog.Builder(this)
+                    .setTitle("NO SE ENCONTRÓ FLOW POR NOMBRE")
+                    .setMessage("No apareció ninguna aplicación cuyo nombre o paquete contenga FLOW.\n\nEl launcher que Android reconoce actualmente es:\n"
+                            + label + "\n" + currentHome
+                            + "\n\n¿Querés abrir la información de esa aplicación para revisar sus opciones?")
+                    .setPositiveButton("ABRIR INFORMACIÓN", (dialog, which) -> openApplicationDetails(currentHome))
+                    .setNegativeButton("CERRAR", null)
+                    .show();
+        } else {
+            new AlertDialog.Builder(this)
+                    .setTitle("FLOW NO ENCONTRADO")
+                    .setMessage("No se encontró una aplicación instalada cuyo nombre o paquete contenga FLOW. Puede que el fabricante use otro nombre interno. Revisá el launcher predeterminado en el diagnóstico.")
+                    .setPositiveButton("ACEPTAR", null)
+                    .show();
+        }
+    }
+
+    private void showHomeDiagnostics() {
+        String homePackage = getDefaultHomePackage();
+        String homeLabel = getApplicationLabelForPackage(homePackage);
+        boolean ours = isDefaultHomeApp();
+        List<ApplicationInfo> flowApps = findFlowApplications();
+        StringBuilder report = new StringBuilder();
+        report.append("INICIO PREDETERMINADO DE ANDROID\n")
+                .append(homeLabel).append("\n")
+                .append(homePackage.isEmpty() ? "(paquete no identificado)" : homePackage)
+                .append("\n\nPHILIPS RETRO ES EL INICIO: ")
+                .append(ours ? "SÍ" : "NO")
+                .append("\n\nAPLICACIONES RELACIONADAS CON FLOW: ")
+                .append(flowApps.size());
+        for (int i = 0; i < Math.min(flowApps.size(), 4); i++) {
+            ApplicationInfo app = flowApps.get(i);
+            boolean systemApp = (app.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+            report.append("\n• ").append(getPackageManager().getApplicationLabel(app))
+                    .append("\n  ").append(app.packageName)
+                    .append(systemApp ? "  [SISTEMA]" : "  [USUARIO]")
+                    .append(app.enabled ? "  [ACTIVA]" : "  [DESHABILITADA]");
+        }
+        report.append("\n\nSi Android ya reconoce PHILIPS RETRO pero el botón físico HOME sigue abriendo Flow, puede ser una orden interceptada por el firmware del TV Stick. Una app normal no puede capturar ni anular la tecla HOME protegida.")
+                .append("\n\nDesde la información de Flow, deshabilitala solamente si Android muestra expresamente esa opción. Si no aparece, el fabricante la protege. Forzar detención no equivale a deshabilitar.");
+        String[] actions = {
+                ours ? "REVISAR INICIO PREDETERMINADO" : "SOLICITAR PHILIPS COMO INICIO",
+                "ABRIR INFORMACIÓN DE FLOW",
+                "ABRIR AJUSTES DE INICIO",
+                "PROBAR ORDEN HOME DE ANDROID"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("DIAGNÓSTICO Y REPARACIÓN HOME")
+                .setMessage(report.toString())
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) {
+                        if (isDefaultHomeApp()) openHomeSettings();
+                        else requestHomeLauncher();
+                    } else if (which == 1) {
+                        showFlowAppSettings();
+                    } else if (which == 2) {
+                        openHomeSettings();
+                    } else {
+                        testAndroidHomeIntent();
+                    }
+                })
+                .setNegativeButton("CERRAR", null)
+                .show();
+    }
+
+    private void showHomeVerificationResult() {
+        String packageName = getDefaultHomePackage();
+        String label = getApplicationLabelForPackage(packageName);
+        boolean ours = isDefaultHomeApp();
+        String message = ours
+                ? "Android confirma que PHILIPS RETRO OS es el inicio predeterminado.\n\nAhora probá el botón HOME físico del mando. Si abre Flow de todas formas, el firmware probablemente intercepta esa tecla antes de enviarla a Android."
+                : "Android todavía no confirma PHILIPS RETRO OS como inicio.\n\nInicio detectado: " + label + "\n" + packageName
+                    + "\n\nVolvé a solicitar PHILIPS RETRO OS o revisá si Flow puede deshabilitarse desde su información de aplicación.";
+        new AlertDialog.Builder(this)
+                .setTitle(ours ? "PHILIPS RETRO ESTÁ SELECCIONADO" : "EL CAMBIO NO SE APLICÓ")
+                .setMessage(message)
+                .setPositiveButton("ABRIR DIAGNÓSTICO", (dialog, which) -> showHomeDiagnostics())
+                .setNegativeButton("CERRAR", null)
+                .show();
+    }
+
     private void testAndroidHomeIntent() {
         String target = getDefaultHomePackage();
-        if (getPackageName().equals(target)) {
-            Toast.makeText(this,
-                    "Android tiene PHILIPS RETRO OS como inicio. Ahora probá el botón HOME físico.",
-                    Toast.LENGTH_LONG).show();
-        } else {
-            Toast.makeText(this,
-                    "Android todavía envía HOME a: " + (target.isEmpty() ? "un launcher del sistema" : target),
-                    Toast.LENGTH_LONG).show();
-        }
+        String label = getApplicationLabelForPackage(target);
+        Toast.makeText(this,
+                "Android reconoce como inicio: " + label + " (" + target + ")",
+                Toast.LENGTH_LONG).show();
         Intent home = new Intent(Intent.ACTION_MAIN);
         home.addCategory(Intent.CATEGORY_HOME);
         home.addCategory(Intent.CATEGORY_DEFAULT);
         home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try { startActivity(home); }
-        catch (Exception e) { Toast.makeText(this, "No se pudo probar el inicio de Android.", Toast.LENGTH_LONG).show(); }
+        catch (Exception e) {
+            Toast.makeText(this, "No se pudo probar el inicio de Android.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void requestHomeLauncher() {
         try {
             if (isDefaultHomeApp()) {
-                new AlertDialog.Builder(this)
-                        .setTitle("INICIO DEL TELEVISOR")
-                        .setMessage("Android confirma que PHILIPS RETRO OS es la aplicación de inicio predeterminada.\n\nSi al pulsar HOME en el mando se abre Flow, el firmware del TV Stick puede estar interceptando ese botón antes de Android. Una aplicación normal no puede anular ese bloqueo.\n\nPodés revisar qué launcher está seleccionado en los ajustes.")
-                        .setPositiveButton("AJUSTES DE INICIO", (dialog, which) -> openHomeSettings())
-                        .setNegativeButton("CERRAR", null)
-                        .show();
+                showHomeDiagnostics();
                 return;
             }
             if (Build.VERSION.SDK_INT >= 29) {
@@ -800,10 +956,12 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == HOME_ROLE_REQUEST) {
-            if (isDefaultHomeApp())
+            if (isDefaultHomeApp()) {
                 Toast.makeText(this, "PHILIPS RETRO OS quedó como inicio predeterminado.", Toast.LENGTH_LONG).show();
-            else
+            } else {
                 Toast.makeText(this, "No se cambió el launcher predeterminado.", Toast.LENGTH_LONG).show();
+                handler.postDelayed(this::showHomeDiagnostics, 350L);
+            }
             if ("AJUSTES".equals(currentPage)) showSettings(0);
         }
     }

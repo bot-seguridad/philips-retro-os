@@ -109,7 +109,7 @@ jobs:
           fi
 
           mkdir -p updates
-          jq -n --arg version "$VERSION" --arg apk_url "$APK_URL" --arg release_notes "Detección rápida de actualizaciones cada 2 segundos, con validación condicional y espera automática ante límites del servidor; navegación DPAD izquierda/derecha entre menú y panel; el cursor conserva su posición al cambiar ajustes." '{version: $version, apk_url: $apk_url, release_notes: $release_notes}' > updates/latest.json
+          jq -n --arg version "$VERSION" --arg apk_url "$APK_URL" --arg release_notes "Interfaz optimizada para televisores CRT: reloj, bienvenida y textos más grandes y legibles; diagnóstico del launcher HOME, prueba del inicio Android y gestión mejorada de intents HOME." '{version: $version, apk_url: $apk_url, release_notes: $release_notes}' > updates/latest.json
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

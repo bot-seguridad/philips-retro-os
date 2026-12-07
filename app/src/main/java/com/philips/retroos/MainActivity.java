@@ -113,7 +113,8 @@ public class MainActivity extends Activity {
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
             if (clock != null) {
-                clock.setText(new SimpleDateFormat("EEE d MMM  HH:mm", new Locale("es", "AR"))
+                // Use the TV stick's system date, time zone and 24-hour clock.
+                clock.setText(new SimpleDateFormat("EEE d MMM   HH:mm", new Locale("es", "AR"))
                         .format(new Date()).toUpperCase(new Locale("es", "AR")));
             }
             handler.postDelayed(this, 30000);
@@ -197,7 +198,7 @@ public class MainActivity extends Activity {
     private TextView label(String value, int size, int color, boolean bold) {
         TextView t = new TextView(this);
         t.setText(value);
-        t.setTextSize(size);
+        t.setTextSize(size * 1.20f);
         t.setTextColor(color);
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
@@ -252,12 +253,15 @@ public class MainActivity extends Activity {
         menuLp.leftMargin = dp(12);
         root.addView(panel, menuLp);
 
-        clock = label("", 12, Color.WHITE, true);
-        clock.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        clock = label("", 17, Color.WHITE, true);
+        clock.setGravity(Gravity.CENTER);
+        clock.setMinWidth(dp(168));
+        clock.setPadding(dp(9), dp(2), dp(9), dp(2));
         clock.setShadowLayer(3f, 1f, 1f, Color.BLACK);
-        FrameLayout.LayoutParams clockLp = new FrameLayout.LayoutParams(-2, dp(34), Gravity.TOP | Gravity.RIGHT);
+        clock.setBackground(shape(0xCC252529, BORDER, 1, 1));
+        FrameLayout.LayoutParams clockLp = new FrameLayout.LayoutParams(-2, dp(42), Gravity.TOP | Gravity.RIGHT);
         clockLp.rightMargin = dp(14);
-        clockLp.topMargin = dp(8);
+        clockLp.topMargin = dp(10);
         root.addView(clock, clockLp);
 
         contentArea = new FrameLayout(this);
@@ -330,12 +334,21 @@ public class MainActivity extends Activity {
             String userName = getPrefs().getString("user_name", "").trim();
             String greeting = userName.isEmpty() ? "BIENVENIDO" :
                     "BIENVENIDO, " + userName.toUpperCase(new Locale("es", "AR"));
-            TextView welcome = label(greeting + "\n\nTU TELEVISOR,\nCOMO ANTES.", 22, INK, true);
+            LinearLayout welcomePanel = new LinearLayout(this);
+            welcomePanel.setOrientation(LinearLayout.VERTICAL);
+            welcomePanel.setGravity(Gravity.CENTER);
+            welcomePanel.setPadding(dp(8), dp(7), dp(8), dp(7));
+            welcomePanel.setBackground(shape(0xEDEBE4D6, BORDER, 1, 1));
+            TextView welcome = label(greeting, 25, INK, true);
             welcome.setGravity(Gravity.CENTER);
-            welcome.setBackground(shape(0xEDEBE4D6, BORDER, 1, 1));
-            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, dp(150), Gravity.BOTTOM);
+            welcome.setMaxLines(2);
+            welcomePanel.addView(welcome, new LinearLayout.LayoutParams(-1, 0, 1));
+            TextView tagline = label("TU TELEVISOR, COMO ANTES.", 18, INK, true);
+            tagline.setGravity(Gravity.CENTER);
+            welcomePanel.addView(tagline, new LinearLayout.LayoutParams(-1, 0, 1));
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, dp(146), Gravity.BOTTOM);
             p.bottomMargin = dp(6);
-            contentArea.addView(welcome, p);
+            contentArea.addView(welcomePanel, p);
         } else if ("APLICACIONES".equals(page) || "MULTIMEDIA".equals(page) || "FAVORITOS".equals(page)) {
             showApps(page);
         } else if ("AJUSTES".equals(page)) {
@@ -553,14 +566,17 @@ public class MainActivity extends Activity {
         title.setBackground(shape(HEADER, BORDER, 1, 1));
         page.addView(title, new LinearLayout.LayoutParams(-1, dp(34)));
 
-        View[] rows = new View[4];
-        rows[0] = addSettingRow(page, "USAR PHILIPS RETRO COMO INICIO (HOME)", "⌂", this::requestHomeLauncher);
-        rows[1] = addSettingRow(page, "ABRIR AJUSTES DE ANDROID", "⚙", () -> {
+        View[] rows = new View[5];
+        rows[0] = addSettingRow(page,
+                isDefaultHomeApp() ? "PHILIPS RETRO: INICIO PREDETERMINADO" : "USAR PHILIPS RETRO COMO INICIO (HOME)",
+                "⌂", this::requestHomeLauncher);
+        rows[1] = addSettingRow(page, "PROBAR INICIO DE ANDROID", "▶", this::testAndroidHomeIntent);
+        rows[2] = addSettingRow(page, "ABRIR AJUSTES DE ANDROID", "⚙", () -> {
             try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
             catch (Exception e) { Toast.makeText(this, "Ajustes no disponibles", Toast.LENGTH_SHORT).show(); }
         });
-        rows[2] = addSettingRow(page, "AJUSTES AVANZADOS", "▤", () -> showAdvancedSettings(0));
-        rows[3] = addSettingRow(page, "ACERCA DE PHILIPS RETRO OS  " + BuildConfig.VERSION_NAME, "ⓘ", () ->
+        rows[3] = addSettingRow(page, "AJUSTES AVANZADOS", "▤", () -> showAdvancedSettings(0));
+        rows[4] = addSettingRow(page, "ACERCA DE PHILIPS RETRO OS  " + BuildConfig.VERSION_NAME, "ⓘ", () ->
                 new AlertDialog.Builder(this).setTitle("PHILIPS RETRO OS")
                         .setMessage("Versión " + BuildConfig.VERSION_NAME + "\nDiseñado para pantallas CRT 4:3.\n\nProyecto comunitario independiente; no es un producto oficial de Philips.")
                         .setPositiveButton("ACEPTAR", null).show());
@@ -710,26 +726,72 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private boolean isDefaultHomeApp() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            RoleManager roleManager = (RoleManager) getSystemService(ROLE_SERVICE);
+            return roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)
+                    && roleManager.isRoleHeld(RoleManager.ROLE_HOME);
+        }
+        return getPackageName().equals(getDefaultHomePackage());
+    }
+
+    private String getDefaultHomePackage() {
+        Intent home = new Intent(Intent.ACTION_MAIN);
+        home.addCategory(Intent.CATEGORY_HOME);
+        home.addCategory(Intent.CATEGORY_DEFAULT);
+        ResolveInfo resolved = getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
+        return resolved == null || resolved.activityInfo == null ? "" : resolved.activityInfo.packageName;
+    }
+
+    private void openHomeSettings() {
+        Intent homeSettings = new Intent("android.settings.HOME_SETTINGS");
+        try {
+            if (homeSettings.resolveActivity(getPackageManager()) != null) startActivity(homeSettings);
+            else startActivity(new Intent(Settings.ACTION_SETTINGS));
+        } catch (Exception e) {
+            Toast.makeText(this, "No se pudieron abrir los ajustes de inicio.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void testAndroidHomeIntent() {
+        String target = getDefaultHomePackage();
+        if (getPackageName().equals(target)) {
+            Toast.makeText(this,
+                    "Android tiene PHILIPS RETRO OS como inicio. Ahora probá el botón HOME físico.",
+                    Toast.LENGTH_LONG).show();
+        } else {
+            Toast.makeText(this,
+                    "Android todavía envía HOME a: " + (target.isEmpty() ? "un launcher del sistema" : target),
+                    Toast.LENGTH_LONG).show();
+        }
+        Intent home = new Intent(Intent.ACTION_MAIN);
+        home.addCategory(Intent.CATEGORY_HOME);
+        home.addCategory(Intent.CATEGORY_DEFAULT);
+        home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { startActivity(home); }
+        catch (Exception e) { Toast.makeText(this, "No se pudo probar el inicio de Android.", Toast.LENGTH_LONG).show(); }
+    }
+
     private void requestHomeLauncher() {
         try {
+            if (isDefaultHomeApp()) {
+                new AlertDialog.Builder(this)
+                        .setTitle("INICIO DEL TELEVISOR")
+                        .setMessage("Android confirma que PHILIPS RETRO OS es la aplicación de inicio predeterminada.\n\nSi al pulsar HOME en el mando se abre Flow, el firmware del TV Stick puede estar interceptando ese botón antes de Android. Una aplicación normal no puede anular ese bloqueo.\n\nPodés revisar qué launcher está seleccionado en los ajustes.")
+                        .setPositiveButton("AJUSTES DE INICIO", (dialog, which) -> openHomeSettings())
+                        .setNegativeButton("CERRAR", null)
+                        .show();
+                return;
+            }
             if (Build.VERSION.SDK_INT >= 29) {
                 RoleManager roleManager = (RoleManager) getSystemService(ROLE_SERVICE);
                 if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
-                    if (roleManager.isRoleHeld(RoleManager.ROLE_HOME)) {
-                        Toast.makeText(this, "PHILIPS RETRO ya es tu launcher principal.", Toast.LENGTH_LONG).show();
-                    } else {
-                        startActivityForResult(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME), HOME_ROLE_REQUEST);
-                    }
+                    startActivityForResult(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME), HOME_ROLE_REQUEST);
                     return;
                 }
             }
-            Intent homeSettings = new Intent("android.settings.HOME_SETTINGS");
-            if (homeSettings.resolveActivity(getPackageManager()) != null) {
-                startActivity(homeSettings);
-            } else {
-                startActivity(new Intent(Settings.ACTION_SETTINGS));
-            }
-            Toast.makeText(this, "En Aplicación de inicio, elegí PHILIPS RETRO OS si aparece.", Toast.LENGTH_LONG).show();
+            openHomeSettings();
+            Toast.makeText(this, "Elegí PHILIPS RETRO OS como aplicación de inicio.", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "Flow puede bloquear el cambio de launcher. Revisá Aplicaciones predeterminadas en Ajustes.", Toast.LENGTH_LONG).show();
         }
@@ -738,12 +800,21 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == HOME_ROLE_REQUEST) {
-            if (Build.VERSION.SDK_INT >= 29) {
-                RoleManager rm = (RoleManager) getSystemService(ROLE_SERVICE);
-                if (rm != null && rm.isRoleHeld(RoleManager.ROLE_HOME))
-                    Toast.makeText(this, "¡PHILIPS RETRO es ahora tu pantalla de inicio!", Toast.LENGTH_LONG).show();
-                else Toast.makeText(this, "No se cambió el launcher predeterminado.", Toast.LENGTH_LONG).show();
-            }
+            if (isDefaultHomeApp())
+                Toast.makeText(this, "PHILIPS RETRO OS quedó como inicio predeterminado.", Toast.LENGTH_LONG).show();
+            else
+                Toast.makeText(this, "No se cambió el launcher predeterminado.", Toast.LENGTH_LONG).show();
+            if ("AJUSTES".equals(currentPage)) showSettings(0);
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && Intent.ACTION_MAIN.equals(intent.getAction())
+                && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            showPage("INICIO");
+            if (!menuItems.isEmpty()) menuItems.get(0).requestFocus();
         }
     }
 

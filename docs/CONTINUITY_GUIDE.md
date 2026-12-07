@@ -85,12 +85,15 @@ Los APK de preview/debug usan `com.philips.retroos.debug` y una firma temporal. 
 
 En la app, el usuario entra en **Actualizar**, pulsa **Buscar actualizaciones** y luego **Instalar**. Android puede pedir autorización/confirmación para instalar el paquete.
 
-## 6. Estado de la última versión previa y siguiente versión
+## 6. Estado de la versión estable actual
 
-- Versión estable publicada previamente: 0.3.9.
-- Release previa: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.3.9
-- Siguiente versión que se está preparando en esta tarea: 0.4.0 (versionCode 13).
-- No declarar 0.4.0 publicada hasta verificar la ejecución de GitHub Actions, la Release y el manifiesto OTA.
+- Versión estable actual: **0.4.0**.
+- versionCode: 13.
+- Release: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.0
+- APK firmado: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.0/app-release.apk
+- GitHub Actions terminó con éxito para la publicación de 0.4.0.
+- `updates/latest.json` fue verificado y apunta a la URL del APK 0.4.0.
+- Para la próxima publicación, primero comprobar el estado actual de `main`, Releases y el manifiesto; usar un `versionCode` superior a 13 y elegir la siguiente versión semántica aprobada por el usuario.
 
 ## 7. Problema principal pendiente: Flow se abre con el botón HOME
 
@@ -167,6 +170,6 @@ Antes de editar, leé docs/CONTINUITY_GUIDE.md, README.md, MainActivity.java, An
 
 Es una aplicación Android TV nativa en Java para un TV Stick y una pantalla CRT 4:3. La app estable usa package ID com.philips.retroos y una keystore persistente guardada en GitHub Secrets. Nunca cambies el applicationId, la firma ni los secretos. Para cada release, incrementá versionCode/versionName y mantené el flujo de publicación de GitHub Actions y OTA.
 
-El problema pendiente es que el botón HOME físico sigue abriendo Flow. La versión 0.4.0 agrega diagnóstico del launcher HOME, búsqueda de paquetes Flow y acceso a App Info para revisar si el fabricante permite deshabilitarlo. Diferenciá el launcher predeterminado que informa Android de una posible interceptación de la tecla por el firmware. No afirmes que una app normal puede interceptar HOME ni deshabilitar otra app. No uses root o ADB destructivo sin identificar el paquete exacto, explicar el riesgo y pedir autorización.
+El problema pendiente es que el botón HOME físico sigue abriendo Flow. La versión estable actual es 0.4.0. Incluye diagnóstico del launcher HOME, búsqueda de paquetes Flow y acceso a App Info para revisar si el fabricante permite deshabilitarlo. Diferenciá el launcher predeterminado que informa Android de una posible interceptación de la tecla por el firmware. No afirmes que una app normal puede interceptar HOME ni deshabilitar otra app. No uses root o ADB destructivo sin identificar el paquete exacto, explicar el riesgo y pedir autorización.
 
 Seguí desarrollando con cambios concretos, compilables y reversibles. Publicá solo después de verificar que GitHub Actions compiló y firmó el APK, que la Release existe y que updates/latest.json apunta al APK correcto. Explicame qué cambiaste y dame los pasos exactos de prueba en el TV Stick.

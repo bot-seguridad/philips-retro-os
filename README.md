@@ -4,8 +4,9 @@ Launcher Android TV de estética retro para pantallas CRT 4:3, control remoto y 
 
 ## Estado del proyecto
 
-- Versión estable más reciente anterior: 0.3.9.
-- Siguiente versión en desarrollo: 0.4.0.
+- Versión estable actual: **0.4.0 (publicada)**.
+- Release: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.0
+- APK: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.0/app-release.apk
 - Repositorio: https://github.com/bot-seguridad/philips-retro-os
 - Rama principal: `main`.
 - Aplicación Android: `com.philips.retroos`.

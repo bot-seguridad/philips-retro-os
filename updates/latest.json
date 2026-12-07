@@ -1,5 +1,5 @@
 {
-  "version": "0.4.1",
-  "apk_url": "https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.1/app-release.apk",
-  "release_notes": "Añade ADMINISTRAR FLOW en Ajustes: abre directamente la información Android de la aplicación Flow principal para revisar si el fabricante permite deshabilitarla. Si hay varias coincidencias y no se puede identificar la app principal con seguridad, permite elegirla. No deshabilita aplicaciones automáticamente ni elude restricciones del firmware."
+  "version": "0.4.2",
+  "apk_url": "https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.2/app-release.apk",
+  "release_notes": "Reemplaza ADMINISTRAR FLOW por CONFIGURAR BUTTON MAPPER en Ajustes. El acceso abre Button Mapper (o Google Play si no está instalado) para que el usuario asigne un botón libre del control remoto a PHILIPS RETRO OS. Agrega desplazamiento vertical con rueda de mouse o gesto de touchpad en las listas de Aplicaciones, Multimedia y Favoritos. No deshabilita Flow ni modifica la interfaz de Android."
 }

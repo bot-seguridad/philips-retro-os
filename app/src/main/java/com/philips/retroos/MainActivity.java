@@ -404,11 +404,16 @@ public class MainActivity extends Activity {
     }
 
     private ResolveInfo findAppByName(String search) {
+        String needle = search.toLowerCase(Locale.ROOT);
+        ResolveInfo fallback = null;
         for (ResolveInfo info : installedApps()) {
-            String name = info.loadLabel(getPackageManager()).toString().toLowerCase(Locale.ROOT);
-            if (name.contains(search.toLowerCase(Locale.ROOT))) return info;
+            String name = info.loadLabel(getPackageManager()).toString().trim().toLowerCase(Locale.ROOT);
+            if (name.equals(needle)) return info;
+            if ("flow".equals(needle) && "flow tv".equals(name)) return info;
+            if ("flow".equals(needle) && (name.contains("protection") || name.contains("check"))) continue;
+            if (fallback == null && name.contains(needle)) fallback = info;
         }
-        return null;
+        return fallback;
     }
 
     private ResolveInfo getBuiltinShortcutTarget(String key) {
@@ -685,19 +690,6 @@ public class MainActivity extends Activity {
         if (index >= 0 && index < menuItems.size()) menuItems.get(index).setHasUpdate(available);
     }
 
-    private void activateMenu(int index) {
-        switch (index) {
-            case 0: showPage("INICIO"); break;
-            case 1: showPage("APLICACIONES"); break;
-            case 2: launchByName("flow"); break;
-            case 3: launchByName("youtube"); break;
-            case 4: showPage("MULTIMEDIA"); break;
-            case 5: showPage("FAVORITOS"); break;
-            case 6: showPage("AJUSTES"); break;
-            case 7: showPage("ACTUALIZAR"); break;
-        }
-    }
-
     private void showPage(String page) {
         if (!page.equals(currentPage)) lastContentFocus = null;
         currentPage = page;
@@ -956,18 +948,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void launchByName(String search) {
-        for (ResolveInfo info : installedApps()) {
-            String name = info.loadLabel(getPackageManager()).toString().toLowerCase(Locale.ROOT);
-            if (name.contains(search)) {
-                launchResolveInfo(info);
-                return;
-            }
-        }
-        Toast.makeText(this, "No encontré " + search.toUpperCase(Locale.ROOT) + " entre tus aplicaciones", Toast.LENGTH_LONG).show();
-        showPage("APLICACIONES");
-    }
-
     private void showSettings(int focusIndex) {
         currentPage = "AJUSTES";
         activeScrollView = null;
@@ -1182,7 +1162,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void openHomeSettings() {    private void openHomeSettings() {
+    private void openHomeSettings() {
         Intent homeSettings = new Intent("android.settings.HOME_SETTINGS");
         try {
             homeVerificationPending = true;

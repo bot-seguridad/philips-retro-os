@@ -87,45 +87,46 @@ En la app, el usuario entra en **Actualizar**, pulsa **Buscar actualizaciones** 
 
 ## 6. Estado de la versión estable actual
 
-- Versión estable actual: **0.4.2 (publicada)**.
-- versionCode: 15.
-- Release: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.2
-- APK firmado: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.2/app-release.apk
-- GitHub Actions terminó con éxito: compilación, verificación de firma, Release y manifiesto OTA.
-- `updates/latest.json` fue verificado y apunta a la URL del APK 0.4.2.
-- Para la próxima publicación, usar un `versionCode` superior a 15 y acordar la siguiente versión semántica.
+- Versión estable actual: **0.4.3 (en publicación)**.
+- versionCode: 16.
+- Release prevista: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.3
+- APK previsto: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.3/app-release.apk
+- Confirmar GitHub Actions, la Release y `updates/latest.json` antes de considerar publicada la versión.
+- Para la próxima publicación, usar un `versionCode` superior a 16 y acordar la siguiente versión semántica.
 
-## 7. Objetivo actual: acceso rápido con Button Mapper y scroll del mouse
+## 7. Objetivo actual: accesos personalizables y navegación
 
-El usuario decidió detener los intentos de deshabilitar Flow. No sugerir borrar datos, deshabilitar Flow, desactivar la interfaz de Android, usar root ni ejecutar ADB para alterar servicios del sistema. Flow y Android deben quedar intactos.
+El usuario pidió eliminar por completo Button Mapper. No mostrar ningún botón, enlace ni integración de Button Mapper en PHILIPS RETRO OS. No modificar ni deshabilitar Flow o servicios de Android.
 
-### Button Mapper
+### Personalizar accesos
 
-- En Ajustes, el botón **ADMINISTRAR FLOW** se reemplaza por **CONFIGURAR BUTTON MAPPER**.
-- La app intenta abrir el paquete de Button Mapper `flar2.homebutton`.
-- Si no está instalado, ofrece abrir su ficha en Google Play.
-- La app no puede elegir automáticamente qué tecla física remapear: el usuario debe abrir Button Mapper, agregar una tecla libre del control remoto y asignar su acción de un solo toque a **Application → PHILIPS RETRO OS**.
-- Preferir una tecla libre (por ejemplo, una tecla de color o de aplicación no utilizada) en vez de HOME, para conservar una forma segura de volver al sistema.
-- Si Button Mapper solicita permiso de Accesibilidad, explicar que es necesario para detectar las pulsaciones del control y que debe activarlo el usuario desde Android.
+- La sección se encuentra en **Ajustes → Ajustes avanzados → Personalizar accesos**.
+- Permite cambiar el destino de los accesos integrados Flow TV y YouTube.
+- Permite añadir aplicaciones instaladas como accesos nuevos en el menú lateral, justo después de YouTube.
+- Cada acceso usa el icono original de la aplicación dentro de un recuadro cuadrado y el nombre de la aplicación.
+- Los destinos y accesos personalizados se guardan en SharedPreferences y persisten al reiniciar.
+- El usuario puede cambiar o restablecer los accesos integrados y cambiar o eliminar accesos añadidos.
+- La lista de aplicaciones combina actividades LEANBACK_LAUNCHER y LAUNCHER, evitando duplicar paquetes.
+- El menú lateral tiene scroll vertical para que los accesos añadidos no queden fuera de pantalla.
 
-### Mouse y desplazamiento vertical
+### Mouse
 
-- La lista de Aplicaciones, Multimedia y Favoritos usa un `ScrollView`.
-- La versión 0.4.2 agrega manejo de `MotionEvent.ACTION_SCROLL` y `AXIS_VSCROLL` para eventos de clase pointer, desplazando la lista con la rueda del mouse o un gesto vertical de touchpad.
-- Probar con una lista que tenga más elementos que el alto visible. Si el scroll sigue sin responder, pedir un video corto mostrando el mouse y la lista, y revisar el source del dispositivo y eventos genéricos recibidos.
-- No confundir mover el cursor con desplazar la lista: la solución cubre rueda/gesto de scroll, no convierte el movimiento normal del cursor en scroll.
+- La versión 0.4.2 agregó soporte para la rueda vertical del mouse y gestos de touchpad en listas.
+- Mantener este comportamiento en versiones posteriores.
 
-## 8. Procedimiento de prueba para el usuario
+### Pruebas de la versión 0.4.3
 
-1. Abrir **Ajustes → CONFIGURAR BUTTON MAPPER**.
-2. Si Button Mapper no está instalado, pulsar **ABRIR GOOGLE PLAY**, instalarlo y volver al launcher.
-3. En Button Mapper, agregar una tecla libre del control remoto.
-4. Activar la personalización de esa tecla.
-5. Configurar **Single tap → Application → PHILIPS RETRO OS**.
-6. Si solicita Accesibilidad, habilitar el servicio desde Ajustes de Android.
-7. Probar la tecla asignada. No cambiar HOME al principio.
-8. Entrar en **Aplicaciones** y probar la rueda del mouse hacia arriba y abajo. Repetir en Multimedia y Favoritos.
-9. Confirmar que Flow y la interfaz de Android siguen intactos.
+1. Verificar que no aparezca BUTTON MAPPER en Ajustes ni en el código activo.
+2. Abrir **Ajustes → Ajustes avanzados → Personalizar accesos**.
+3. Cambiar Flow TV por otra aplicación instalada y comprobar que cambian el nombre/icono y el destino.
+4. Restablecer Flow TV y comprobar que vuelve a su aplicación original.
+5. Cambiar YouTube por otra aplicación y volver a restaurarlo.
+6. Añadir una aplicación (por ejemplo, Smart TV o Netflix) y comprobar que aparece después de YouTube con su icono original.
+7. Reiniciar PHILIPS RETRO OS y confirmar que los accesos permanecen.
+8. Eliminar un acceso personalizado y confirmar que desaparece del menú.
+9. Añadir varios accesos y comprobar el desplazamiento del menú con el mouse.
+10. Comprobar que la rueda del mouse sigue funcionando en Aplicaciones, Multimedia y Favoritos.
+11. Confirmar que Flow y Android permanecen intactos.
 
 ## 9. Instrucciones para el próximo asistente
 

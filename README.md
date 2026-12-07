@@ -4,25 +4,22 @@ Launcher Android TV de estética retro para pantallas CRT 4:3, control remoto y 
 
 ## Estado del proyecto
 
-- Versión estable actual: **0.4.2 (publicada)**.
-- Release: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.2
-- APK: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.2/app-release.apk
+- Versión estable actual: **0.4.3 (en publicación)**.
+- Release: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.3
+- APK: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.3/app-release.apk
 - Repositorio: https://github.com/bot-seguridad/philips-retro-os
 - Rama principal: `main`.
 - Aplicación Android: `com.philips.retroos`.
 
-## Cambios de 0.4.2
+## Cambios de 0.4.3
 
-- Quita el acceso **ADMINISTRAR FLOW** y lo reemplaza por **CONFIGURAR BUTTON MAPPER**.
-- Abre Button Mapper si está instalado; si falta, ofrece abrir su ficha en Google Play.
-- Agrega soporte para la rueda vertical del mouse y gestos de scroll del touchpad en Aplicaciones, Multimedia y Favoritos.
-- Mantiene Flow y los componentes de Android intactos; no intenta deshabilitar ni borrar aplicaciones.
-
-Para asignar el acceso rápido: abrir **Ajustes → CONFIGURAR BUTTON MAPPER**, elegir un botón físico libre del control remoto, activar su personalización y asignar **Single tap → Application → PHILIPS RETRO OS**. Se recomienda no remapear HOME al principio; usar una tecla libre para conservar una vía segura de regreso.
-
-## Nota sobre HOME y Flow
-
-El usuario decidió dejar de intentar deshabilitar Flow. No borrar datos, no deshabilitar Flow ni servicios de Android y no seguir probando métodos invasivos. El objetivo actual es abrir PHILIPS RETRO OS mediante un botón dedicado del control remoto y corregir el scroll con mouse.
+- Elimina completamente el botón de Button Mapper de Ajustes y todo su código de integración.
+- Añade **Ajustes avanzados → Personalizar accesos**.
+- Permite cambiar la aplicación que abren los accesos Flow TV y YouTube.
+- Permite añadir aplicaciones instaladas al menú principal, cambiar sus destinos o eliminarlas.
+- Los accesos muestran el icono original de cada aplicación dentro de un recuadro cuadrado y conservan sus cambios al reiniciar.
+- El menú lateral se desplaza cuando se agregan más accesos.
+- Mantiene la rueda del mouse para desplazamiento vertical.
 
 ## Rutas importantes
 

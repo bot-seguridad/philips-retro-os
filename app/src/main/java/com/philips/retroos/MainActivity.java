@@ -545,6 +545,13 @@ public class MainActivity extends Activity {
 
     private void checkForUpdates(boolean userInitiated) {
         if (checkingUpdate) return;
+        // Preview builds use a different applicationId and temporary CI signature.
+        // Keep OTA disabled until the first permanently signed stable installation.
+        if (getPackageName().endsWith(".debug")) {
+            updateMessage = "ESTA ES UNA VERSIÓN DE PRUEBA.\n\nPara activar las actualizaciones automáticas primero instalaremos la versión estable firmada. Después, las nuevas versiones aparecerán aquí y podrás instalarlas desde este menú.";
+            if ("ACTUALIZAR".equals(currentPage)) showUpdateInfo();
+            return;
+        }
         checkingUpdate = true;
         if (userInitiated) {
             updateMessage = "Conectando con GitHub para buscar versiones…";
@@ -760,6 +767,15 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(54));
         lp.setMargins(0, dp(6), 0, dp(2));
         parent.addView(row, lp);
+    }
+
+    @Override public void onBackPressed() {
+        if (!"INICIO".equals(currentPage)) {
+            showPage("INICIO");
+            if (!menuItems.isEmpty()) menuItems.get(0).requestFocus();
+        } else {
+            super.onBackPressed();
+        }
     }
 
     private class RetroSceneView extends View {

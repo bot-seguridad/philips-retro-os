@@ -1,5 +1,5 @@
 {
-  "version": "0.3.7",
-  "apk_url": "https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.3.7/app-release.apk",
-  "release_notes": "Comprobación automática cada 5 minutos, configurable desde Ajustes avanzados; aviso de nueva versión en primer plano con instalación desde el televisor; opción para activar o desactivar las actualizaciones automáticas; iconografía clásica sin emojis en el nombre de usuario."
+  "version": "0.3.8",
+  "apk_url": "https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.3.8/app-release.apk",
+  "release_notes": "Detección rápida de actualizaciones cada 2 segundos, con validación condicional y espera automática ante límites del servidor; navegación DPAD izquierda/derecha entre menú y panel; el cursor conserva su posición al cambiar ajustes."
 }

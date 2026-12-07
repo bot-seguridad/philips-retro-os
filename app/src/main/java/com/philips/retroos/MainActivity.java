@@ -493,25 +493,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void addSettingRow(LinearLayout parent, String title, String glyph, Runnable action) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), dp(5), dp(8), dp(5));
-        row.setFocusable(true);
-        row.setBackground(shape(0xFFF4F4DF, 0xFF6F9A91, 1, 1));
-        TextView icon = label(glyph, 20, INK, true);
-        icon.setGravity(Gravity.CENTER);
-        row.addView(icon, new LinearLayout.LayoutParams(dp(38), -1));
-        TextView text = label(title, 11, INK, true);
-        row.addView(text, new LinearLayout.LayoutParams(0, -1, 1));
-        row.setOnFocusChangeListener((v, f) -> row.setBackground(shape(f ? 0xFFFFF0A8 : 0xFFF4F4DF,
-                f ? 0xFFD45B35 : 0xFF6F9A91, f ? 3 : 1, 1)));
-        row.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(54));
-        lp.setMargins(0, dp(6), 0, dp(2));
-        parent.addView(row, lp);
-    }
-
     private void showUpdateInfo() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);

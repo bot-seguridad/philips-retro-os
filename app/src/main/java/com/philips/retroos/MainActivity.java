@@ -27,6 +27,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -55,8 +56,16 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private static final int INK = Color.rgb(25, 59, 66);
-    private static final int DEEP = Color.rgb(13, 49, 65);
+    // Philips CRT on-screen-display palette: warm ivory, charcoal and muted brick red.
+    private static final int INK = Color.rgb(48, 44, 38);
+    private static final int DEEP = Color.rgb(37, 39, 38);
+    private static final int PAPER = 0xFFF0EBDD;
+    private static final int PANEL = 0xFFE2E5D8;
+    private static final int HEADER = 0xFF252529;
+    private static final int ACCENT = 0xFFB65343;
+    private static final int ACCENT_DARK = 0xFF7F382E;
+    private static final int BORDER = 0xFF77766B;
+    private static final int PAGE_BG = 0xF0E9E5D8;
     private static final String PREFS = "philips_retro_prefs";
     private static final String UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/bot-seguridad/philips-retro-os/main/updates/latest.json";
     private static final int HOME_ROLE_REQUEST = 740;
@@ -78,8 +87,8 @@ public class MainActivity extends Activity {
     private final String[] menuLabels = {"Inicio", "Aplicaciones", "Flow TV", "YouTube", "Multimedia", "Favoritos", "Ajustes", "Actualizar"};
     private final String[] menuIcons = {"⌂", "▦", "▶", "▷", "♫", "★", "⚙", "↻"};
     private final int[] menuColors = {
-            0xFFC6E8DE, 0xFFB2E1DF, 0xFFB9DCF0, 0xFFF7D6BE,
-            0xFFDCD2EE, 0xFFF4E2A0, 0xFFCAE0C2, 0xFFF5D3AE
+            0xFFD9E1D5, 0xFFE5E0D1, 0xFFD7E0DC, 0xFFE7D9CF,
+            0xFFDDD9D0, 0xFFE8E1C9, 0xFFD9E0D2, 0xFFE6D8CE
     };
 
     private final Runnable updateCheckTick = new Runnable() {
@@ -178,17 +187,17 @@ public class MainActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(5), dp(5), dp(5), dp(5));
-        panel.setBackground(shape(0xEAF1F5E8, 0xFF315D62, 2, 3));
-        panel.setElevation(dp(5));
+        panel.setBackground(shape(PAGE_BG, BORDER, 1, 1));
+        panel.setElevation(dp(1));
 
         TextView logo = label("PHILIPS  •  RETRO", 16, Color.WHITE, true);
         logo.setGravity(Gravity.CENTER);
-        logo.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF174E61, 0xFF347F89}));
+        logo.setBackground(shape(HEADER, BORDER, 1, 1));
         panel.addView(logo, new LinearLayout.LayoutParams(-1, dp(38)));
 
-        TextView sub = label("MENÚ PRINCIPAL", 10, 0xFF315D62, true);
+        TextView sub = label("MENÚ PRINCIPAL", 10, INK, true);
         sub.setGravity(Gravity.CENTER);
+        sub.setBackground(shape(PANEL, BORDER, 1, 0));
         panel.addView(sub, new LinearLayout.LayoutParams(-1, dp(24)));
 
         LinearLayout menuColumn = new LinearLayout(this);
@@ -205,7 +214,7 @@ public class MainActivity extends Activity {
             menuItems.add(item);
         }
 
-        TextView footer = label("OK  SELECCIONAR   •   BACK  VOLVER", 8, 0xFF315D62, true);
+        TextView footer = label("OK  SELECCIONAR   •   BACK  VOLVER", 8, INK, true);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(dp(2), dp(3), dp(2), dp(3));
         panel.addView(footer, new LinearLayout.LayoutParams(-1, dp(24)));
@@ -246,7 +255,7 @@ public class MainActivity extends Activity {
             setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
             icon = label(glyph, 22, INK, true);
             icon.setGravity(Gravity.CENTER);
-            icon.setBackground(shape(color, 0xFF638C86, 1, 1));
+            icon.setBackground(shape(color, BORDER, 1, 1));
             addView(icon, new LinearLayout.LayoutParams(dp(43), -1));
             text = label(title.toUpperCase(new Locale("es", "AR")), 12, INK, true);
             text.setPadding(dp(9), 0, dp(3), 0);
@@ -254,15 +263,15 @@ public class MainActivity extends Activity {
             setSelectedLook(false);
         }
         void setSelectedLook(boolean focused) {
-            int fill = focused ? 0xFFFFF3B5 : 0xFFDCECE1;
-            int edge = focused ? 0xFFD45B35 : 0xFF6D9C94;
-            setBackground(shape(fill, edge, focused ? 3 : 1, 1));
-            text.setTextColor(focused ? 0xFF7A321F : INK);
-            icon.setBackground(shape(focused ? 0xFFFFD66E : baseColor, edge, 1, 1));
+            int fill = focused ? ACCENT : PANEL;
+            int edge = focused ? ACCENT_DARK : BORDER;
+            setBackground(shape(fill, edge, focused ? 2 : 1, 0));
+            text.setTextColor(focused ? PAPER : INK);
+            icon.setBackground(shape(focused ? ACCENT_DARK : baseColor, edge, 1, 0));
         }
         void setHasUpdate(boolean hasUpdate) {
             text.setText((baseTitle + (hasUpdate ? "  • NUEVO" : "")).toUpperCase(new Locale("es", "AR")));
-            text.setTextColor(hasUpdate ? 0xFF9C3D20 : INK);
+            text.setTextColor(hasUpdate ? ACCENT_DARK : INK);
         }
     }
 
@@ -287,10 +296,12 @@ public class MainActivity extends Activity {
         currentPage = page;
         contentArea.removeAllViews();
         if ("INICIO".equals(page)) {
-            TextView welcome = label("BIENVENIDO\n\nTU TELEVISOR,\nCOMO ANTES.", 22, Color.WHITE, true);
+            String userName = getPrefs().getString("user_name", "").trim();
+            String greeting = userName.isEmpty() ? "BIENVENIDO" :
+                    "BIENVENIDO, " + userName.toUpperCase(new Locale("es", "AR"));
+            TextView welcome = label(greeting + "\n\nTU TELEVISOR,\nCOMO ANTES.", 22, INK, true);
             welcome.setGravity(Gravity.CENTER);
-            welcome.setShadowLayer(4f, 2f, 2f, Color.BLACK);
-            welcome.setBackground(shape(0x65305B64, 0x88EAF4E7, 1, 2));
+            welcome.setBackground(shape(0xEDEBE4D6, BORDER, 1, 1));
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, dp(150), Gravity.BOTTOM);
             p.bottomMargin = dp(6);
             contentArea.addView(welcome, p);
@@ -298,6 +309,8 @@ public class MainActivity extends Activity {
             showApps(page);
         } else if ("AJUSTES".equals(page)) {
             showSettings();
+        } else if ("AJUSTES_AVANZADOS".equals(page)) {
+            showAdvancedSettings();
         } else if ("ACTUALIZAR".equals(page)) {
             showUpdateInfo();
         }
@@ -323,11 +336,11 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(10), dp(8), dp(10), dp(8));
-        page.setBackground(shape(0xDDE8F0E5, 0xFF39727A, 2, 2));
+        page.setBackground(shape(PAGE_BG, BORDER, 1, 1));
         TextView title = label(filter.equals("APLICACIONES") ? "MIS APLICACIONES" :
-                filter.equals("MULTIMEDIA") ? "VIDEO  •  MÚSICA  •  FOTOS" : "MIS FAVORITOS", 15, INK, true);
+                filter.equals("MULTIMEDIA") ? "VIDEO  •  MÚSICA  •  FOTOS" : "MIS FAVORITOS", 15, PAPER, true);
         title.setGravity(Gravity.CENTER);
-        title.setBackground(shape(0xFFB9DCD4, 0xFF628D87, 1, 1));
+        title.setBackground(shape(HEADER, BORDER, 1, 1));
         page.addView(title, new LinearLayout.LayoutParams(-1, dp(34)));
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = new LinearLayout(this);
@@ -377,16 +390,18 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(dp(6), dp(4), dp(4), dp(4));
         card.setFocusable(true);
-        card.setBackground(shape(0xFFF4F4DF, 0xFF6F9A91, 1, 1));
+        card.setBackground(shape(PAPER, BORDER, 1, 0));
         ImageView icon = new ImageView(this);
         try { icon.setImageDrawable(info.loadIcon(pm)); } catch (Exception ignored) {}
         card.addView(icon, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView name = label(info.loadLabel(pm).toString(), 10, INK, true);
         name.setPadding(dp(5), 0, dp(2), 0);
         card.addView(name, new LinearLayout.LayoutParams(0, -1, 1));
-        card.setOnFocusChangeListener((v, focused) ->
-                card.setBackground(shape(focused ? 0xFFFFF0A8 : 0xFFF4F4DF,
-                        focused ? 0xFFD45B35 : 0xFF6F9A91, focused ? 3 : 1, 1)));
+        card.setOnFocusChangeListener((v, focused) -> {
+            card.setBackground(shape(focused ? ACCENT : PAPER,
+                    focused ? ACCENT_DARK : BORDER, focused ? 2 : 1, 0));
+            name.setTextColor(focused ? PAPER : INK);
+        });
         card.setOnClickListener(v -> launchResolveInfo(info));
         card.setOnLongClickListener(v -> {
             Set<String> favs = new TreeSet<>(getPrefs().getStringSet("favorites", new TreeSet<>()));
@@ -436,34 +451,87 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(10), dp(8), dp(10), dp(8));
-        page.setBackground(shape(0xDDE8F0E5, 0xFF39727A, 2, 2));
-        TextView title = label("AJUSTES DEL TELEVISOR", 15, INK, true);
+        page.setBackground(shape(PAGE_BG, BORDER, 1, 1));
+
+        TextView title = label("AJUSTES DEL TELEVISOR", 15, PAPER, true);
         title.setGravity(Gravity.CENTER);
-        title.setBackground(shape(0xFFB9DCD4, 0xFF628D87, 1, 1));
+        title.setBackground(shape(HEADER, BORDER, 1, 1));
         page.addView(title, new LinearLayout.LayoutParams(-1, dp(34)));
+
         addSettingRow(page, "USAR PHILIPS RETRO COMO INICIO (HOME)", "⌂", this::requestHomeLauncher);
         addSettingRow(page, "ABRIR AJUSTES DE ANDROID", "⚙", () -> {
             try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
             catch (Exception e) { Toast.makeText(this, "Ajustes no disponibles", Toast.LENGTH_SHORT).show(); }
         });
+        addSettingRow(page, "AJUSTES AVANZADOS", "▤", () -> showPage("AJUSTES_AVANZADOS"));
+        addSettingRow(page, "ACERCA DE PHILIPS RETRO OS  " + BuildConfig.VERSION_NAME, "ⓘ", () ->
+                new AlertDialog.Builder(this).setTitle("PHILIPS RETRO OS")
+                        .setMessage("Versión " + BuildConfig.VERSION_NAME + "\nDiseñado para pantallas CRT 4:3.\n\nProyecto comunitario independiente; no es un producto oficial de Philips.")
+                        .setPositiveButton("ACEPTAR", null).show());
+        contentArea.addView(page, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void showAdvancedSettings() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(10), dp(8), dp(10), dp(8));
+        page.setBackground(shape(PAGE_BG, BORDER, 1, 1));
+
+        TextView title = label("AJUSTES AVANZADOS", 15, PAPER, true);
+        title.setGravity(Gravity.CENTER);
+        title.setBackground(shape(HEADER, BORDER, 1, 1));
+        page.addView(title, new LinearLayout.LayoutParams(-1, dp(34)));
+
+        String userName = getPrefs().getString("user_name", "").trim();
+        String userLabel = userName.isEmpty() ? "NO CONFIGURADO" : userName.toUpperCase(new Locale("es", "AR"));
+        addSettingRow(page, "NOMBRE DE USUARIO: " + userLabel, "☺", this::editUserName);
+
         addSettingRow(page, "EFECTO CRT: " + (getPrefs().getBoolean("crt", false) ? "ACTIVADO" : "DESACTIVADO"),
                 "▤", () -> {
                     boolean next = !getPrefs().getBoolean("crt", false);
                     getPrefs().edit().putBoolean("crt", next).apply();
                     Toast.makeText(this, "Efecto CRT " + (next ? "activado" : "desactivado"), Toast.LENGTH_SHORT).show();
-                    showSettings();
+                    showAdvancedSettings();
                 });
         addSettingRow(page, "SONIDOS RETRO: " + (getPrefs().getBoolean("sounds", true) ? "ACTIVADOS" : "DESACTIVADOS"),
                 "♫", () -> {
                     boolean next = !getPrefs().getBoolean("sounds", true);
                     getPrefs().edit().putBoolean("sounds", next).apply();
-                    showSettings();
+                    showAdvancedSettings();
                 });
-        addSettingRow(page, "ACERCA DE PHILIPS RETRO OS  v0.3.0", "ⓘ", () ->
-                new AlertDialog.Builder(this).setTitle("PHILIPS RETRO OS")
-                        .setMessage("Versión " + BuildConfig.VERSION_NAME + "\nDiseñado para pantallas CRT 4:3.\n\nProyecto comunitario independiente; no es un producto oficial de Philips.")
-                        .setPositiveButton("ACEPTAR", null).show());
+        addSettingRow(page, "VOLVER A AJUSTES", "↩", () -> showPage("AJUSTES"));
         contentArea.addView(page, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void editUserName() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setTextSize(18);
+        input.setTextColor(INK);
+        input.setHintTextColor(BORDER);
+        input.setHint("Escribí tu nombre");
+        input.setText(getPrefs().getString("user_name", ""));
+        input.setSelection(input.length());
+        input.setPadding(dp(10), dp(8), dp(10), dp(8));
+
+        new AlertDialog.Builder(this)
+                .setTitle("NOMBRE DE USUARIO")
+                .setMessage("Este nombre aparecerá en la pantalla de inicio.")
+                .setView(input)
+                .setPositiveButton("GUARDAR", (dialog, which) -> {
+                    String value = input.getText().toString().trim().replaceAll("\\s+", " ");
+                    if (value.length() > 24) value = value.substring(0, 24).trim();
+                    getPrefs().edit().putString("user_name", value).apply();
+                    Toast.makeText(this, value.isEmpty() ? "Nombre eliminado" : "Nombre guardado", Toast.LENGTH_SHORT).show();
+                    showAdvancedSettings();
+                })
+                .setNeutralButton("BORRAR NOMBRE", (dialog, which) -> {
+                    getPrefs().edit().remove("user_name").apply();
+                    Toast.makeText(this, "Nombre eliminado", Toast.LENGTH_SHORT).show();
+                    showAdvancedSettings();
+                })
+                .setNegativeButton("CANCELAR", null)
+                .show();
     }
 
     private void requestHomeLauncher() {
@@ -510,7 +578,7 @@ public class MainActivity extends Activity {
         page.setPadding(dp(12), dp(10), dp(12), dp(10));
         page.setBackground(shape(0xDDE8F0E5, 0xFF39727A, 2, 2));
 
-        TextView title = label("ACTUALIZACIONES", 17, INK, true);
+        TextView title = label("ACTUALIZACIONES", 17, PAPER, true);
         title.setGravity(Gravity.CENTER);
         title.setBackground(shape(0xFFB9DCD4, 0xFF628D87, 1, 1));
         page.addView(title, new LinearLayout.LayoutParams(-1, dp(36)));
@@ -764,14 +832,18 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(8), dp(5), dp(8), dp(5));
         row.setFocusable(true);
-        row.setBackground(shape(0xFFF4F4DF, 0xFF6F9A91, 1, 1));
+        row.setBackground(shape(PAPER, BORDER, 1, 0));
         TextView icon = label(glyph, 20, INK, true);
         icon.setGravity(Gravity.CENTER);
         row.addView(icon, new LinearLayout.LayoutParams(dp(38), -1));
         TextView text = label(title, 11, INK, true);
         row.addView(text, new LinearLayout.LayoutParams(0, -1, 1));
-        row.setOnFocusChangeListener((v, f) -> row.setBackground(shape(f ? 0xFFFFF0A8 : 0xFFF4F4DF,
-                f ? 0xFFD45B35 : 0xFF6F9A91, f ? 3 : 1, 1)));
+        row.setOnFocusChangeListener((v, f) -> {
+            row.setBackground(shape(f ? ACCENT : PAPER,
+                    f ? ACCENT_DARK : BORDER, f ? 2 : 1, 0));
+            text.setTextColor(f ? PAPER : INK);
+            icon.setTextColor(f ? PAPER : INK);
+        });
         row.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(54));
         lp.setMargins(0, dp(6), 0, dp(2));
@@ -779,7 +851,9 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (!"INICIO".equals(currentPage)) {
+        if ("AJUSTES_AVANZADOS".equals(currentPage)) {
+            showPage("AJUSTES");
+        } else if (!"INICIO".equals(currentPage)) {
             showPage("INICIO");
             if (!menuItems.isEmpty()) menuItems.get(0).requestFocus();
         } else {

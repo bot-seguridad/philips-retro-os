@@ -87,11 +87,12 @@ En la app, el usuario entra en **Actualizar**, pulsa **Buscar actualizaciones** 
 
 ## 6. Estado de la versión estable actual
 
-- Versión estable actual: **0.4.2 (en publicación)**.
+- Versión estable actual: **0.4.2 (publicada)**.
 - versionCode: 15.
-- Release prevista: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.2
-- APK previsto: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.2/app-release.apk
-- Confirmar GitHub Actions, la Release y `updates/latest.json` antes de considerar publicada la versión.
+- Release: https://github.com/bot-seguridad/philips-retro-os/releases/tag/v0.4.2
+- APK firmado: https://github.com/bot-seguridad/philips-retro-os/releases/download/v0.4.2/app-release.apk
+- GitHub Actions terminó con éxito: compilación, verificación de firma, Release y manifiesto OTA.
+- `updates/latest.json` fue verificado y apunta a la URL del APK 0.4.2.
 - Para la próxima publicación, usar un `versionCode` superior a 15 y acordar la siguiente versión semántica.
 
 ## 7. Objetivo actual: acceso rápido con Button Mapper y scroll del mouse
